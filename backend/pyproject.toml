@@ -1,0 +1,13 @@
+[project]
+name = "cuentas-claras"
+version = "0.1.0"
+description = "Menú QR con cuenta dividida por mesa y pago CoDi"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
