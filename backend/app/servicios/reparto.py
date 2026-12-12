@@ -151,6 +151,15 @@ def propina(consumo: int, porcentaje: int | None = None, monto: int | None = Non
     return (consumo * porcentaje + 50) // 100
 
 
+def repartir_propina(propina_total: int, consumos: Sequence[int]) -> list[int]:
+    """Propina de un pago mixto: se decide una vez sobre todo lo que la persona cubre
+    y se reparte entre sus pagos en proporción a lo que cubre cada uno. Suma exacto."""
+    if any(c <= 0 for c in consumos):
+        raise ErrorReparto("cada pago debe cubrir algo de consumo")
+    partes = repartir_proporcional(propina_total, list(enumerate(consumos)))
+    return [partes[i] for i in range(len(consumos))]
+
+
 def _aplicar_monto(porciones: Sequence[Porcion], comensal_id: Hashable, monto: int) -> dict[Hashable, int]:
     """Aplica `monto` primero a las porciones del comensal y el resto proporcional."""
     aplicaciones: dict[Hashable, int] = {}
