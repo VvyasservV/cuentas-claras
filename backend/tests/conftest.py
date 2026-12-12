@@ -12,7 +12,7 @@ from app.modelos import Mesa, Restaurante, UsuarioStaff
 from app.seguridad import hash_password
 
 URL = os.environ.get("TEST_DATABASE_URL", "postgresql://postgres@localhost:5433/cuentas_test")
-TABLAS = "auditoria, evento, comensal, sesion_mesa, platillo, categoria, mesa, usuario_staff, restaurante"
+TABLAS = "auditoria, evento, porcion, item, ronda, comensal, sesion_mesa, platillo, categoria, mesa, usuario_staff, restaurante"
 
 
 @pytest.fixture
@@ -66,3 +66,30 @@ async def configurar(**campos):
             {**campos, "id": r},
         )
         await s.commit()
+
+
+@pytest_asyncio.fixture
+async def menu(datos):
+    """Guacamole $90, pizza $240 y tacos $85."""
+    from app.modelos import Categoria, Platillo
+
+    r = datos["restaurante"]
+    async with db.fabrica()() as s:
+        c = Categoria(restaurante_id=r.id, nombre="Todo")
+        s.add(c)
+        await s.flush()
+        platillos = {
+            nombre: Platillo(restaurante_id=r.id, categoria_id=c.id, nombre=nombre, precio_centavos=precio)
+            for nombre, precio in (("guacamole", 9000), ("pizza", 24000), ("tacos", 8500))
+        }
+        s.add_all(platillos.values())
+        await s.commit()
+        return {k: str(v.id) for k, v in platillos.items()}
+
+
+@pytest_asyncio.fixture
+async def cocina(app, datos):
+    async with cliente(app) as c:
+        r = await c.post("/api/auth/login", json={"email": "cocina@prueba.local", "password": "clave-cocina"})
+        assert r.status_code == 200
+        yield c
