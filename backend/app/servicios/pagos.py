@@ -329,8 +329,8 @@ async def revisar_invariantes(db: AsyncSession, sesion_id: uuid.UUID) -> list[st
     return errores
 
 
-def resumen(pago: Pago) -> dict[str, Any]:
-    return {
+def resumen(pago: Pago, con_qr: bool = False) -> dict[str, Any]:
+    datos = {
         "id": str(pago.id),
         "folio": pago.folio,
         "estado": pago.estado,
@@ -340,4 +340,9 @@ def resumen(pago: Pago) -> dict[str, Any]:
         "total_centavos": pago.total_centavos,
         "sobrante_centavos": pago.sobrante_centavos,
         "expira_en": pago.expira_en.isoformat() if pago.expira_en else None,
+        "motivo": pago.motivo,
     }
+    if con_qr and pago.estado == "pendiente":  # el QR solo lo ve quien paga
+        datos["qr_string"] = pago.qr_string
+        datos["qr_image"] = pago.qr_image
+    return datos
