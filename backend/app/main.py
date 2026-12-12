@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from app import config as cfg_mod, db
-from app.rutas import auth, cliente, mesero
+from app.rutas import auth, cliente, cocina, mesero
 from app.servicios.sesiones import ErrorSesion
 
 
@@ -37,4 +37,5 @@ def crear_app(config: cfg_mod.Config | None = None) -> FastAPI:
     app.include_router(auth.router)
     app.include_router(cliente.router)
     app.include_router(mesero.router)
+    app.include_router(cocina.router)
     return app
