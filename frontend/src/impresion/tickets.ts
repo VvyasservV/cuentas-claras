@@ -103,7 +103,7 @@ export function cuenta(d: DatosCuenta, cfg: Impresion, conCajon = false): Ticket
   }
   tk.alinear("centro");
   if (cfg.pie) tk.renglon().parrafo(cfg.pie);
-  tk.renglon("Este ticket no es comprobante fiscal").avanzar(3);
+  tk.parrafo("Este ticket no es comprobante fiscal").avanzar(3);
   if (cfg.cortar_papel) tk.cortar();
   if (conCajon && cfg.abrir_cajon) tk.abrirCajon();
   return tk;

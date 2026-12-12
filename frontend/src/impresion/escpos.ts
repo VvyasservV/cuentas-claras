@@ -177,7 +177,8 @@ export class Ticket {
         const estilo = [
           r.alineacion !== "izq" ? `text-align:${r.alineacion === "centro" ? "center" : "right"}` : "",
           r.negritas ? "font-weight:700" : "",
-          r.grande ? "font-size:2em" : r.alto ? "font-size:1.5em" : "",
+          // Doble ancho: caben la mitad de columnas, así que se agranda todo. Solo doble alto: mismo ancho, se estira hacia arriba.
+          r.grande ? "font-size:2em" : r.alto ? "transform:scaleY(1.7);transform-origin:center;margin:0.35em 0" : "",
         ]
           .filter(Boolean)
           .join(";");
