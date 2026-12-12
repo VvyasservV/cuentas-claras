@@ -13,7 +13,7 @@ from typing import Any
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modelos import AplicacionPago, Item, Pago, Porcion, Ronda
+from app.modelos import AplicacionPago, Item, MovimientoSaldo, Pago, Porcion, Ronda
 from app.servicios import reparto
 
 
@@ -129,9 +129,20 @@ async def detalle(db: AsyncSession, sesion_id: uuid.UUID) -> dict[str, Any]:
             "reservado_centavos": reservado,
             "saldo_centavos": consumo - pagado,
             "por_comensal": dict(por_comensal),
+            "saldo_a_favor": await saldos_a_favor(db, sesion_id),
         },
         "pagos": await pagos_de_sesion(db, sesion_id),
     }
+
+
+async def saldos_a_favor(db: AsyncSession, sesion_id: uuid.UUID) -> dict[str, int]:
+    """Saldo a favor por comensal (suma del libro), solo los que no están en cero."""
+    filas = await db.execute(
+        select(MovimientoSaldo.comensal_id, func.sum(MovimientoSaldo.monto_centavos))
+        .where(MovimientoSaldo.sesion_id == sesion_id)
+        .group_by(MovimientoSaldo.comensal_id)
+    )
+    return {str(c): int(t) for c, t in filas if t}
 
 
 async def pagos_de_sesion(db: AsyncSession, sesion_id: uuid.UUID) -> list[dict[str, Any]]:
