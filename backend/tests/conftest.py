@@ -49,6 +49,7 @@ async def datos(app):
         mesas = [Mesa(restaurante_id=r.id, numero=str(n), qr_token=secrets.token_urlsafe(8)) for n in (1, 2)]
         s.add_all(mesas)
         s.add(UsuarioStaff(restaurante_id=r.id, email="mesero@prueba.local", nombre="Mesero", password_hash=hash_password("clave-mesero"), rol="mesero"))
+        s.add(UsuarioStaff(restaurante_id=r.id, email="dueno@prueba.local", nombre="Dueña", password_hash=hash_password("clave-dueno"), rol="dueno"))
         s.add(UsuarioStaff(restaurante_id=r.id, email="cocina@prueba.local", nombre="Cocina", password_hash=hash_password("clave-cocina"), rol="cocina"))
         await s.commit()
         return {"restaurante": r, "mesas": mesas}
@@ -99,5 +100,13 @@ async def menu(datos):
 async def cocina(app, datos):
     async with cliente(app) as c:
         r = await c.post("/api/auth/login", json={"email": "cocina@prueba.local", "password": "clave-cocina"})
+        assert r.status_code == 200
+        yield c
+
+
+@pytest_asyncio.fixture
+async def dueno(app, datos):
+    async with cliente(app) as c:
+        r = await c.post("/api/auth/login", json={"email": "dueno@prueba.local", "password": "clave-dueno"})
         assert r.status_code == 200
         yield c

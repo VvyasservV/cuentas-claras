@@ -15,7 +15,7 @@ from app import db as base, seguridad
 from app.db import sesion_db
 from app.dependencias import comensal_actual, config
 from app.modelos import Categoria, Comensal, Platillo, SesionMesa
-from app.servicios import pedidos, sesiones, tiempo_real
+from app.servicios import marca as marcas, pedidos, sesiones, tiempo_real
 
 router = APIRouter(prefix="/api", tags=["cliente"])
 
@@ -70,6 +70,7 @@ async def ver_mesa(qr_token: str, db: AsyncSession = Depends(sesion_db), yo: Com
     mio = yo if (yo and sesion and yo.sesion_id == sesion.id) else None
     return {
         "restaurante": {"nombre": restaurante.nombre, "pide_codigo": restaurante.pide_codigo_sesion},
+        "marca": marcas.marca_de(restaurante.marca).publica(),
         "mesa": {"numero": mesa.numero},
         "sesion": await sesiones.snapshot(db, sesion, yo=mio.id) if mio else None,
         "sesion_activa": sesion is not None,
