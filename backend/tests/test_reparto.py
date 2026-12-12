@@ -254,3 +254,18 @@ def test_simulacion_nunca_cobra_de_mas():
             cobrado += plan.consumo
         assert cobrado == consumo_total
         assert all(p.aplicado == p.monto for p in porciones)
+
+
+def test_tardio_pasa_a_otra_porcion_del_beneficiario_y_respeta_reservas():
+    porciones = [
+        Porcion("a1", "i1", "ana", 30000, aplicado=30000),  # la que el pago quería: ya la pagó otro
+        Porcion("a2", "i2", "ana", 10000, reservado=4000),  # otra de Ana, con una reserva vigente de alguien
+        Porcion("l1", "i3", "luis", 20000),  # de Luis: no se toca sin que nadie lo pida
+    ]
+    aplicadas, sobrante = aplicar_pago_tardio(porciones, {"a1": 30000}, beneficiario_id="ana")
+    assert aplicadas == {"a2": 6000} and sobrante == 24000
+
+
+def test_tardio_sin_beneficiario_no_busca_otras_porciones():
+    porciones = [Porcion("a1", "i1", "ana", 30000, aplicado=30000), Porcion("a2", "i2", "ana", 10000)]
+    assert aplicar_pago_tardio(porciones, {"a1": 30000}) == ({}, 30000)
