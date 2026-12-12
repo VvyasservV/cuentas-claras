@@ -15,9 +15,25 @@ from app import db as base, seguridad
 from app.db import sesion_db
 from app.dependencias import comensal_actual, config
 from app.modelos import Categoria, Comensal, Platillo, SesionMesa
-from app.servicios import sesiones, tiempo_real
+from app.servicios import pedidos, sesiones, tiempo_real
 
 router = APIRouter(prefix="/api", tags=["cliente"])
+
+
+class NuevoItem(BaseModel):
+    platillo_id: uuid.UUID
+    cantidad: int = Field(default=1, ge=1, le=pedidos.MAX_CANTIDAD)
+    notas: str = Field(default="", max_length=200)
+
+
+class EditarItem(BaseModel):
+    cantidad: int | None = Field(default=None, ge=1, le=pedidos.MAX_CANTIDAD)
+    notas: str | None = Field(default=None, max_length=200)
+
+
+class Participante(BaseModel):
+    comensal_id: uuid.UUID
+    partes: int = Field(default=1, ge=1, le=20)
 
 
 class Unirse(BaseModel):
@@ -112,7 +128,56 @@ async def eventos_sesion(
         inicial = f"event: sesion.snapshot\ndata: {json.dumps(datos, ensure_ascii=False)}\n\n"
     await db.close()
     return StreamingResponse(
-        tiempo_real.stream(base.fabrica(), [tiempo_real.canal_sesion(sesion_id)], last_event_id, inicial),
+        tiempo_real.stream(
+            base.fabrica(), [tiempo_real.canal_sesion(sesion_id), pedidos.canal_menu(sesion.restaurante_id)], last_event_id, inicial
+        ),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+def _yo(yo: Comensal | None) -> Comensal:
+    if yo is None:
+        raise HTTPException(403, "Únete a la mesa escaneando el QR")
+    return yo
+
+
+async def _responder(db: AsyncSession, sesion_id: uuid.UUID, yo: Comensal) -> dict:
+    sesion = await db.get(SesionMesa, sesion_id)
+    await db.refresh(sesion)
+    return await sesiones.snapshot(db, sesion, yo=yo.id)
+
+
+@router.post("/sesiones/{sesion_id}/items", status_code=201)
+async def agregar_item(sesion_id: uuid.UUID, datos: NuevoItem, db: AsyncSession = Depends(sesion_db), yo: Comensal | None = Depends(comensal_actual)):
+    await pedidos.agregar(db, sesion_id, _yo(yo), datos.platillo_id, datos.cantidad, datos.notas)
+    return await _responder(db, sesion_id, yo)
+
+
+@router.patch("/sesiones/{sesion_id}/items/{item_id}")
+async def editar_item(sesion_id: uuid.UUID, item_id: uuid.UUID, datos: EditarItem, db: AsyncSession = Depends(sesion_db), yo: Comensal | None = Depends(comensal_actual)):
+    await pedidos.editar(db, sesion_id, _yo(yo), item_id, datos.cantidad, datos.notas)
+    return await _responder(db, sesion_id, yo)
+
+
+@router.delete("/sesiones/{sesion_id}/items/{item_id}")
+async def quitar_item(sesion_id: uuid.UUID, item_id: uuid.UUID, db: AsyncSession = Depends(sesion_db), yo: Comensal | None = Depends(comensal_actual)):
+    await pedidos.quitar(db, sesion_id, _yo(yo), item_id)
+    return await _responder(db, sesion_id, yo)
+
+
+@router.put("/sesiones/{sesion_id}/items/{item_id}/participantes")
+async def compartir(sesion_id: uuid.UUID, item_id: uuid.UUID, datos: list[Participante], db: AsyncSession = Depends(sesion_db), yo: Comensal | None = Depends(comensal_actual)):
+    await pedidos.compartir(db, sesion_id, _yo(yo), item_id, [(p.comensal_id, p.partes) for p in datos])
+    return await _responder(db, sesion_id, yo)
+
+
+@router.post("/sesiones/{sesion_id}/rondas", status_code=201)
+async def enviar_ronda(
+    sesion_id: uuid.UUID,
+    db: AsyncSession = Depends(sesion_db),
+    yo: Comensal | None = Depends(comensal_actual),
+    if_match: int | None = Header(default=None),
+):
+    await pedidos.enviar_ronda(db, sesion_id, _yo(yo), if_match)
+    return await _responder(db, sesion_id, yo)

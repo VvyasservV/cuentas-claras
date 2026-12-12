@@ -14,7 +14,7 @@ from app import db as base
 from app.db import sesion_db
 from app.dependencias import con_rol
 from app.modelos import Mesa, SesionMesa, UsuarioStaff
-from app.servicios import sesiones, tiempo_real
+from app.servicios import pedidos, sesiones, tiempo_real
 
 router = APIRouter(prefix="/api/mesero", tags=["mesero"])
 mesero = con_rol("mesero", "dueno")
@@ -26,6 +26,22 @@ class NuevoComensal(BaseModel):
 
 class Mover(BaseModel):
     mesa_id: uuid.UUID
+
+
+class ItemMesero(BaseModel):
+    platillo_id: uuid.UUID
+    comensal_id: uuid.UUID
+    cantidad: int = Field(default=1, ge=1, le=pedidos.MAX_CANTIDAD)
+    notas: str = Field(default="", max_length=200)
+
+
+class Participante(BaseModel):
+    comensal_id: uuid.UUID
+    partes: int = Field(default=1, ge=1, le=20)
+
+
+class Cancelar(BaseModel):
+    motivo: str = Field(min_length=1, max_length=500)
 
 
 class Cerrar(BaseModel):
@@ -83,9 +99,50 @@ async def mover(sesion_id: uuid.UUID, datos: Mover, staff: UsuarioStaff = Depend
 
 @router.post("/sesiones/{sesion_id}/cerrar")
 async def cerrar(sesion_id: uuid.UUID, datos: Cerrar, staff: UsuarioStaff = Depends(mesero), db: AsyncSession = Depends(sesion_db)):
-    # Saldo real llega en la fase 4 con los pagos; mientras no hay consumo es 0.
-    sesion = await sesiones.cerrar(db, staff, sesion_id, saldo_pendiente=0, motivo=datos.motivo)
+    sesion = await sesiones.cerrar(db, staff, sesion_id, motivo=datos.motivo)
     return await sesiones.snapshot(db, sesion, para_staff=True)
+
+
+async def _snapshot(db: AsyncSession, sesion_id: uuid.UUID) -> dict:
+    sesion = await db.get(SesionMesa, sesion_id)
+    await db.refresh(sesion)
+    return await sesiones.snapshot(db, sesion, para_staff=True)
+
+
+@router.post("/sesiones/{sesion_id}/items", status_code=201)
+async def agregar_item(sesion_id: uuid.UUID, datos: ItemMesero, staff: UsuarioStaff = Depends(mesero), db: AsyncSession = Depends(sesion_db)):
+    await pedidos.agregar(db, sesion_id, staff, datos.platillo_id, datos.cantidad, datos.notas, para_comensal_id=datos.comensal_id)
+    return await _snapshot(db, sesion_id)
+
+
+@router.delete("/sesiones/{sesion_id}/items/{item_id}")
+async def quitar_item(sesion_id: uuid.UUID, item_id: uuid.UUID, staff: UsuarioStaff = Depends(mesero), db: AsyncSession = Depends(sesion_db)):
+    await pedidos.quitar(db, sesion_id, staff, item_id)
+    return await _snapshot(db, sesion_id)
+
+
+@router.put("/sesiones/{sesion_id}/items/{item_id}/participantes")
+async def compartir(sesion_id: uuid.UUID, item_id: uuid.UUID, datos: list[Participante], staff: UsuarioStaff = Depends(mesero), db: AsyncSession = Depends(sesion_db)):
+    await pedidos.compartir(db, sesion_id, staff, item_id, [(p.comensal_id, p.partes) for p in datos])
+    return await _snapshot(db, sesion_id)
+
+
+@router.post("/sesiones/{sesion_id}/rondas", status_code=201)
+async def enviar_ronda(sesion_id: uuid.UUID, staff: UsuarioStaff = Depends(mesero), db: AsyncSession = Depends(sesion_db), if_match: int | None = Header(default=None)):
+    await pedidos.enviar_ronda(db, sesion_id, staff, if_match)
+    return await _snapshot(db, sesion_id)
+
+
+@router.post("/rondas/{ronda_id}/entregar")
+async def entregar(ronda_id: uuid.UUID, staff: UsuarioStaff = Depends(mesero), db: AsyncSession = Depends(sesion_db)):
+    ronda = await pedidos.cambiar_estado_ronda(db, staff, ronda_id, "entregado")
+    return {"id": str(ronda.id), "estado": ronda.estado}
+
+
+@router.post("/items/{item_id}/cancelar")
+async def cancelar(item_id: uuid.UUID, datos: Cancelar, staff: UsuarioStaff = Depends(mesero), db: AsyncSession = Depends(sesion_db)):
+    item = await pedidos.cancelar_item(db, staff, item_id, datos.motivo)
+    return await _snapshot(db, item.sesion_id)
 
 
 @router.get("/eventos")
