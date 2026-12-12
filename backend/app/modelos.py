@@ -1,6 +1,5 @@
 """Tablas de la base: restaurante, personal, menú, mesas, sesiones, comensales,
-consumo (rondas e items), asignación (porciones), eventos y auditoría.
-Los pagos llegan en la fase 4."""
+consumo (rondas e items), asignación (porciones), pagos, webhooks, eventos y auditoría."""
 
 from __future__ import annotations
 
@@ -38,6 +37,9 @@ APERTURAS = ("mesero", "cliente", "cliente_autorizado")
 ROLES = ("dueno", "mesero", "cocina")
 ESTADOS_SESION = ("por_autorizar", "abierta", "cuenta_pedida", "cerrada")
 ESTADOS_RONDA = ("nuevo", "preparando", "listo", "entregado")
+METODOS_PAGO = ("codi", "efectivo", "terminal")
+OPCIONES_PAGO = ("mis_platillos", "dividir", "toda_la_cuenta", "otra_cantidad")
+ESTADOS_PAGO = ("pendiente", "pagado", "expirado", "fallido", "cancelado")
 
 
 def _en(col: str, valores: tuple[str, ...]) -> str:
@@ -214,6 +216,67 @@ class Porcion(Base):
     comensal_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("comensal.id"), index=True)
     partes: Mapped[int] = mapped_column(Integer, default=1)
     monto_centavos: Mapped[int] = mapped_column(Integer)
+
+
+class Pago(Base):
+    """Dinero que entró (o que se espera). La propina va aparte y nunca toca porciones."""
+
+    __tablename__ = "pago"
+    __table_args__ = (
+        CheckConstraint(_en("metodo", METODOS_PAGO), name="ck_pago_metodo"),
+        CheckConstraint(_en("opcion", OPCIONES_PAGO), name="ck_pago_opcion"),
+        CheckConstraint(_en("estado", ESTADOS_PAGO), name="ck_pago_estado"),
+        CheckConstraint("consumo_centavos > 0 AND propina_centavos >= 0 AND sobrante_centavos >= 0", name="ck_pago_montos"),
+        CheckConstraint("total_centavos = consumo_centavos + propina_centavos", name="ck_pago_total"),
+        Index("ix_pago_sesion_estado", "sesion_id", "estado"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    restaurante_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("restaurante.id"), index=True)
+    sesion_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sesion_mesa.id"))
+    comensal_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("comensal.id"))
+    metodo: Mapped[str] = mapped_column(String(10))
+    opcion: Mapped[str] = mapped_column(String(20))
+    consumo_centavos: Mapped[int] = mapped_column(Integer)
+    propina_centavos: Mapped[int] = mapped_column(Integer, default=0)
+    total_centavos: Mapped[int] = mapped_column(Integer)
+    sobrante_centavos: Mapped[int] = mapped_column(Integer, default=0)
+    estado: Mapped[str] = mapped_column(String(10))
+    idempotency_key: Mapped[str | None] = mapped_column(String(80), unique=True)
+    pey_cobro_id: Mapped[str | None] = mapped_column(String(80), unique=True)
+    pey_transaccion_id: Mapped[str | None] = mapped_column(String(80), unique=True)
+    num_ref: Mapped[str | None] = mapped_column(String(7))
+    qr_string: Mapped[str | None] = mapped_column(Text)
+    qr_image: Mapped[str | None] = mapped_column(Text)
+    clave_rastreo: Mapped[str | None] = mapped_column(String(60))
+    registrado_por_staff: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("usuario_staff.id"))
+    creado_en: Mapped[datetime] = _ahora()
+    expira_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    pagado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AplicacionPago(Base):
+    """A qué porciones se aplica (o reserva) cada pago."""
+
+    __tablename__ = "aplicacion_pago"
+    __table_args__ = (CheckConstraint("monto_centavos > 0", name="ck_aplicacion_monto"),)
+
+    pago_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("pago.id", ondelete="CASCADE"), primary_key=True)
+    porcion_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("porcion.id"), primary_key=True, index=True)
+    monto_centavos: Mapped[int] = mapped_column(Integer)
+
+
+class WebhookRecibido(Base):
+    __tablename__ = "webhook_recibido"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    restaurante_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("restaurante.id"))
+    evento_id: Mapped[str] = mapped_column(String(120), unique=True)
+    tipo: Mapped[str] = mapped_column(String(60))
+    payload: Mapped[dict] = mapped_column(JSONB)
+    resultado: Mapped[str | None] = mapped_column(String(120))
+    recibido_en: Mapped[datetime] = _ahora()
+    procesado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Evento(Base):
