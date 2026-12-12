@@ -1,5 +1,6 @@
-"""Tablas de la base. Fase 2: restaurante, personal, menú, mesas, sesiones, comensales,
-eventos y auditoría. Rondas, items, porciones y pagos llegan en las fases 3 y 4."""
+"""Tablas de la base: restaurante, personal, menú, mesas, sesiones, comensales,
+consumo (rondas e items), asignación (porciones), eventos y auditoría.
+Los pagos llegan en la fase 4."""
 
 from __future__ import annotations
 
@@ -36,6 +37,7 @@ def _ahora() -> Mapped[datetime]:
 APERTURAS = ("mesero", "cliente", "cliente_autorizado")
 ROLES = ("dueno", "mesero", "cocina")
 ESTADOS_SESION = ("por_autorizar", "abierta", "cuenta_pedida", "cerrada")
+ESTADOS_RONDA = ("nuevo", "preparando", "listo", "entregado")
 
 
 def _en(col: str, valores: tuple[str, ...]) -> str:
@@ -148,6 +150,70 @@ class Comensal(Base):
     sin_telefono: Mapped[bool] = mapped_column(Boolean, default=False)
     creado_por_staff: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("usuario_staff.id"))
     unido_en: Mapped[datetime] = _ahora()
+
+
+class Ronda(Base):
+    """Un envío a cocina. Llega al KDS en cuanto se confirma, aunque nadie haya pagado."""
+
+    __tablename__ = "ronda"
+    __table_args__ = (
+        CheckConstraint(_en("estado", ESTADOS_RONDA), name="ck_ronda_estado"),
+        Index("uq_ronda_numero", "sesion_id", "numero", unique=True),
+        Index("ix_ronda_kds", "restaurante_id", "estado", "enviada_en"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    restaurante_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("restaurante.id"))
+    sesion_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sesion_mesa.id"), index=True)
+    numero: Mapped[int] = mapped_column(Integer)
+    enviada_por_comensal: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("comensal.id"))
+    enviada_por_staff: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("usuario_staff.id"))
+    estado: Mapped[str] = mapped_column(String(12), default="nuevo")
+    enviada_en: Mapped[datetime] = _ahora()
+    estado_cambiado_en: Mapped[datetime] = _ahora()
+
+
+class Item(Base):
+    """Consumo: qué se pidió y cuánto cuesta. ronda_id NULL = sigue en el carrito."""
+
+    __tablename__ = "item"
+    __table_args__ = (
+        CheckConstraint("precio_unitario_centavos > 0", name="ck_item_precio"),
+        CheckConstraint("cantidad > 0", name="ck_item_cantidad"),
+        Index("ix_item_carrito", "sesion_id", postgresql_where=text("ronda_id IS NULL")),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    sesion_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sesion_mesa.id"), index=True)
+    ronda_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("ronda.id"), index=True)
+    platillo_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("platillo.id"))
+    agregado_por_comensal: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("comensal.id"))
+    agregado_por_staff: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("usuario_staff.id"))
+    nombre_snapshot: Mapped[str] = mapped_column(String(120))
+    precio_unitario_centavos: Mapped[int] = mapped_column(Integer)
+    cantidad: Mapped[int] = mapped_column(Integer)
+    notas: Mapped[str] = mapped_column(String(200), default="")
+    cancelado: Mapped[bool] = mapped_column(Boolean, default=False)
+    cancelado_por_staff: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("usuario_staff.id"))
+    motivo_cancelacion: Mapped[str | None] = mapped_column(Text)
+    creado_en: Mapped[datetime] = _ahora()
+
+
+class Porcion(Base):
+    """Asignación: cuánto de un item le toca a un comensal. Se recalcula al cambiar partes."""
+
+    __tablename__ = "porcion"
+    __table_args__ = (
+        CheckConstraint("partes > 0", name="ck_porcion_partes"),
+        CheckConstraint("monto_centavos >= 0", name="ck_porcion_monto"),
+        Index("uq_porcion_item_comensal", "item_id", "comensal_id", unique=True),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    item_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("item.id", ondelete="CASCADE"), index=True)
+    comensal_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("comensal.id"), index=True)
+    partes: Mapped[int] = mapped_column(Integer, default=1)
+    monto_centavos: Mapped[int] = mapped_column(Integer)
 
 
 class Evento(Base):
