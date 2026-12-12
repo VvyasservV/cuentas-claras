@@ -63,6 +63,9 @@ class Restaurante(Base):
     apertura_sesion: Mapped[str] = mapped_column(String(20), default="cliente")
     comensal_puede_enviar: Mapped[bool] = mapped_column(Boolean, default=True)
     pide_codigo_sesion: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Tema y textos del menú, y ajustes de la impresora de tickets (ver servicios/marca.py).
+    marca: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
+    impresion: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
     creado_en: Mapped[datetime] = _ahora()
 
 
