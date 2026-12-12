@@ -174,3 +174,18 @@ async def test_pedir_algo_mas_reabre_la_cuenta(app, datos, menu):
         await ana.post(f"/api/sesiones/{s['id']}/items", json={"platillo_id": menu["tacos"]})
         snap = (await ana.post(f"/api/sesiones/{s['id']}/rondas")).json()
         assert snap["estado"] == "abierta"
+
+
+async def test_agregar_ya_compartido_en_una_llamada(app, datos, menu):
+    qr = datos["mesas"][0].qr_token
+    async with cliente(app) as a, cliente(app) as b:
+        await a.post(f"/api/mesas/{qr}/unirse", json={"alias": "Ana"})
+        snap = (await b.post(f"/api/mesas/{qr}/unirse", json={"alias": "Beto"})).json()
+        ids = [c["id"] for c in snap["comensales"]]
+        r = await a.post(
+            f"/api/sesiones/{snap['id']}/items",
+            json={"platillo_id": menu["guacamole"], "participantes": [{"comensal_id": i} for i in ids]},
+        )
+        assert r.status_code == 201, r.text
+        item = r.json()["carrito"][0]
+        assert sorted(p["monto_centavos"] for p in item["porciones"]) == [4500, 4500]

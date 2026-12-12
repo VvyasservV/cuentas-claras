@@ -20,20 +20,22 @@ from app.servicios import marca as marcas, pedidos, sesiones, tiempo_real
 router = APIRouter(prefix="/api", tags=["cliente"])
 
 
+class Participante(BaseModel):
+    comensal_id: uuid.UUID
+    partes: int = Field(default=1, ge=1, le=20)
+
+
 class NuevoItem(BaseModel):
     platillo_id: uuid.UUID
     cantidad: int = Field(default=1, ge=1, le=pedidos.MAX_CANTIDAD)
     notas: str = Field(default="", max_length=200)
+    # Opcional: para agregar un platillo ya compartido (o para otra persona) en una sola llamada.
+    participantes: list[Participante] | None = Field(default=None, min_length=1, max_length=30)
 
 
 class EditarItem(BaseModel):
     cantidad: int | None = Field(default=None, ge=1, le=pedidos.MAX_CANTIDAD)
     notas: str | None = Field(default=None, max_length=200)
-
-
-class Participante(BaseModel):
-    comensal_id: uuid.UUID
-    partes: int = Field(default=1, ge=1, le=20)
 
 
 class Unirse(BaseModel):
@@ -151,7 +153,9 @@ async def _responder(db: AsyncSession, sesion_id: uuid.UUID, yo: Comensal) -> di
 
 @router.post("/sesiones/{sesion_id}/items", status_code=201)
 async def agregar_item(sesion_id: uuid.UUID, datos: NuevoItem, db: AsyncSession = Depends(sesion_db), yo: Comensal | None = Depends(comensal_actual)):
-    await pedidos.agregar(db, sesion_id, _yo(yo), datos.platillo_id, datos.cantidad, datos.notas)
+    item = await pedidos.agregar(db, sesion_id, _yo(yo), datos.platillo_id, datos.cantidad, datos.notas)
+    if datos.participantes:
+        await pedidos.compartir(db, sesion_id, _yo(yo), item.id, [(p.comensal_id, p.partes) for p in datos.participantes])
     return await _responder(db, sesion_id, yo)
 
 
