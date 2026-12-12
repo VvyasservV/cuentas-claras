@@ -24,7 +24,7 @@ from typing import Any
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modelos import AplicacionPago, Item, MovimientoSaldo, Pago, Porcion, SesionMesa
+from app.modelos import AplicacionPago, Comensal, Item, MovimientoSaldo, Pago, Porcion, SesionMesa
 from app.servicios import consumo, reparto
 from app.servicios.sesiones import Actor, ErrorSesion, auditar, bloquear_sesion
 
@@ -85,6 +85,7 @@ async def reservar(
     *,
     idempotency_key: str | None = None,
     operacion_id: str | None = None,
+    referencia: str | None = None,
     restaurante_id: uuid.UUID | None = None,
 ) -> tuple[Pago, bool]:
     """Crea un pago con sus aplicaciones. Devuelve (pago, nuevo).
@@ -107,8 +108,15 @@ async def reservar(
             return previo, False
     if solicitud.metodo == "codi" and not idempotency_key:
         raise ErrorPago("Un cobro CoDi necesita Idempotency-Key", 422)
+    if solicitud.metodo in ("efectivo", "terminal", "saldo") and not operacion_id:
+        raise ErrorPago("Un pago registrado por el mesero necesita operacion_id", 422)
+    if solicitud.metodo == "terminal" and not (referencia or "").strip():
+        raise ErrorPago("Escribe el folio del voucher de la terminal", 422)
+    if solicitud.metodo == "saldo" and (solicitud.propina_porcentaje or solicitud.propina_monto):
+        raise ErrorPago("La propina no se paga con saldo a favor", 422)
     if sesion.estado == "cerrada":
         raise ErrorPago("La cuenta de esta mesa ya está cerrada")
+    await _validar_comensales(db, sesion.id, solicitud)
     if solicitud.metodo == "codi" and solicitud.pagador_id is not None:
         activo = await db.scalar(
             select(Pago.id).where(Pago.sesion_id == sesion.id, Pago.pagador_id == solicitud.pagador_id, Pago.estado.in_(ACTIVOS))
@@ -129,6 +137,10 @@ async def reservar(
         )
     except reparto.ErrorReparto as e:
         raise ErrorPago(str(e)) from e
+    if solicitud.metodo == "saldo":
+        disponible = await saldo_a_favor(db, sesion.id, solicitud.pagador_id)
+        if plan.consumo > disponible:
+            raise ErrorPago(f"El saldo a favor ({disponible}) no alcanza para {plan.consumo}")
 
     manual = solicitud.metodo != "codi"
     pago = Pago(
@@ -146,15 +158,40 @@ async def reservar(
         idempotency_key=idempotency_key,
         idempotency_hash=huella if idempotency_key else None,
         operacion_id=operacion_id,
+        referencia=(referencia or "").strip() or None,
         registrado_por_staff=actor.id if actor.tipo == "staff" else None,
         pagado_en=datetime.now(timezone.utc) if manual else None,
     )
     db.add(pago)
     await db.flush()
     db.add_all(AplicacionPago(pago_id=pago.id, porcion_id=pid, monto_centavos=m) for pid, m in plan.aplicaciones.items())
+    if solicitud.metodo == "saldo":
+        # Misma transacción que el pago: o se usan los dos, o ninguno. El trigger diferido
+        # revisa al hacer commit que el saldo no quede negativo aunque haya dos usos a la vez.
+        db.add(
+            MovimientoSaldo(
+                restaurante_id=sesion.restaurante_id,
+                sesion_id=sesion.id,
+                comensal_id=solicitud.pagador_id,
+                tipo="uso",
+                monto_centavos=-plan.consumo,
+                pago_id=pago.id,
+                staff_id=actor.id if actor.tipo == "staff" else None,
+            )
+        )
     await db.flush()
     auditar(db, sesion, actor, "pago.creado", despues={"pago_id": str(pago.id), "estado": pago.estado, "total": pago.total_centavos})
     return pago, True
+
+
+async def _validar_comensales(db: AsyncSession, sesion_id: uuid.UUID, solicitud: Solicitud) -> None:
+    ids = {c for c in (solicitud.pagador_id, solicitud.beneficiario_id) if c is not None}
+    if solicitud.metodo == "saldo" and solicitud.pagador_id is None:
+        raise ErrorPago("Para pagar con saldo hay que decir de quién es el saldo", 422)
+    if ids:
+        encontrados = set(await db.scalars(select(Comensal.id).where(Comensal.sesion_id == sesion_id, Comensal.id.in_(ids))))
+        if encontrados != ids:
+            raise ErrorPago("Esa persona no está en esta mesa", 422)
 
 
 async def _bloquear_pago(db: AsyncSession, pago_id: uuid.UUID) -> tuple[SesionMesa, Pago]:
