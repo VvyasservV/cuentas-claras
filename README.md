@@ -20,3 +20,19 @@ Pruebas (necesitan un Postgres; por omisión usan `postgresql://postgres@localho
 ```
 cd backend && alembic upgrade head && python -m pytest -q
 ```
+
+### Frontend
+
+```bash
+cd frontend
+npm install
+npm run dev      # http://localhost:5173, manda /api al backend en :8000
+npm test         # pruebas del codificador ESC/POS
+```
+
+- Comensal: `/mesa/<qr_token>` (celular).
+- Negocio: `/negocio` (mesero, cocina y panel del dueño).
+
+La marca de cada restaurante (colores, letra, forma, textos, propinas, logo) se edita en
+**Panel → Marca** y llega a los celulares al instante. Las impresoras térmicas ESC/POS de 58 u
+80 mm se conectan desde **Panel → Impresora** por USB, Bluetooth/serie o el diálogo de impresión.
