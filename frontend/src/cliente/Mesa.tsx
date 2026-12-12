@@ -566,8 +566,8 @@ function CobroCodi({ pago, sesion, cancelar }: { pago: Pago; sesion: Sesion; can
   const quien = useMemo(
     () =>
       sesion.comensales.map((c) => {
-        const pagos = sesion.pagos.filter((p) => p.comensal_id === c.id);
-        const pagado = pagos.filter((p) => p.estado === "pagado").reduce((a, p) => a + p.consumo_centavos, 0);
+        const pagos = sesion.pagos.filter((p) => p.pagador_id === c.id);
+        const pagado = pagos.filter((p) => p.estado === "pagado").reduce((a, p) => a + p.monto_consumo_centavos, 0);
         const pendiente = pagos.some((p) => p.estado === "pendiente");
         return { c, pagado, pendiente };
       }),

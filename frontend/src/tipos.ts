@@ -33,7 +33,7 @@ export type Sesion = {
     saldo_centavos: number;
     por_comensal: Record<string, { consumo_centavos: number; pagado_centavos: number; pendiente_centavos: number }>;
   };
-  pagos: { id: string; comensal_id: string | null; metodo: string; estado: string; consumo_centavos: number; propina_centavos: number }[];
+  pagos: { id: string; pagador_id: string | null; beneficiario_id: string | null; metodo: string; estado: string; monto_consumo_centavos: number; propina_centavos: number }[];
   codigo_corto?: string;
 };
 

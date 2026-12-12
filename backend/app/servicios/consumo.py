@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import uuid
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import and_, func, or_, select
@@ -17,9 +17,19 @@ from app.modelos import AplicacionPago, Item, Pago, Porcion, Ronda
 from app.servicios import reparto
 
 
+# Si el servidor se cae a media llamada a pey, el intento no debe apartar porciones para siempre:
+# después de este margen deja de contar y el barrido lo marca como fallido.
+MARGEN_CREANDO = timedelta(minutes=2)
+
+
 def _vigente():
-    """Pagos que cuentan: los pagados y los pendientes que no han expirado (reservas)."""
-    return or_(Pago.estado == "pagado", and_(Pago.estado == "pendiente", Pago.expira_en > datetime.now(timezone.utc)))
+    """Pagos que cuentan: los pagados y las reservas vivas (cobro en creación o QR sin vencer)."""
+    ahora = datetime.now(timezone.utc)
+    return or_(
+        Pago.estado == "pagado",
+        and_(Pago.estado == "pendiente", Pago.expira_en > ahora),
+        and_(Pago.estado == "creando_cobro", Pago.creado_en > ahora - MARGEN_CREANDO),
+    )
 
 
 async def aplicado_y_reservado(db: AsyncSession, porcion_ids: list[uuid.UUID], excluir_pago: uuid.UUID | None = None) -> dict[uuid.UUID, tuple[int, int]]:
@@ -127,16 +137,17 @@ async def detalle(db: AsyncSession, sesion_id: uuid.UUID) -> dict[str, Any]:
 async def pagos_de_sesion(db: AsyncSession, sesion_id: uuid.UUID) -> list[dict[str, Any]]:
     """Quién ya pagó, sin datos bancarios."""
     filas = await db.scalars(
-        select(Pago).where(Pago.sesion_id == sesion_id, Pago.estado.in_(("pendiente", "pagado"))).order_by(Pago.creado_en)
+        select(Pago).where(Pago.sesion_id == sesion_id, Pago.estado.in_(("creando_cobro", "pendiente", "pagado"))).order_by(Pago.creado_en)
     )
     ahora = datetime.now(timezone.utc)
     return [
         {
             "id": str(p.id),
-            "comensal_id": str(p.comensal_id) if p.comensal_id else None,
+            "pagador_id": str(p.pagador_id) if p.pagador_id else None,
+            "beneficiario_id": str(p.beneficiario_id) if p.beneficiario_id else None,
             "metodo": p.metodo,
             "estado": "expirado" if p.estado == "pendiente" and p.expira_en and p.expira_en <= ahora else p.estado,
-            "consumo_centavos": p.consumo_centavos,
+            "monto_consumo_centavos": p.monto_consumo_centavos,
             "propina_centavos": p.propina_centavos,
         }
         for p in filas
