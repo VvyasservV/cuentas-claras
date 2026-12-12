@@ -6,7 +6,7 @@ import uuid
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Header, Response
+from fastapi import APIRouter, Depends, Header, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -15,8 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import db as base
 from app.db import sesion_db
 from app.dependencias import con_rol
-from app.modelos import Mesa, SesionMesa, UsuarioStaff
-from app.servicios import pagos, pedidos, sesiones, tiempo_real
+from app.modelos import Mesa, Pago, SesionMesa, UsuarioStaff
+from app.servicios import cobros, pagos, pedidos, sesiones, tiempo_real
 
 router = APIRouter(prefix="/api/mesero", tags=["mesero"])
 mesero = con_rol("mesero", "dueno")
@@ -173,6 +173,17 @@ async def cobrar(sesion_id: uuid.UUID, datos: CobroManual, response: Response, s
         response.status_code = 200
     await db.commit()
     return {"pago": pagos.resumen(pago), "sesion": await _snapshot(db, sesion_id)}
+
+
+@router.post("/pagos/{pago_id}/cancelar")
+async def cancelar_qr(pago_id: uuid.UUID, datos: Cancelar, request: Request, staff: UsuarioStaff = Depends(mesero), db: AsyncSession = Depends(sesion_db)):
+    """Cancela un QR CoDi pendiente; antes le pregunta a pey si ya se pagó."""
+    pago = await db.get(Pago, pago_id)
+    if pago is None or pago.restaurante_id != staff.restaurante_id:
+        raise sesiones.ErrorSesion("Ese pago no existe", 404)
+    await db.close()
+    pago = await cobros.cancelar_codi(base.fabrica(), request.app.state.pey_de, pago_id, sesiones.Actor("staff", staff.id), datos.motivo)
+    return pagos.resumen(pago)
 
 
 @router.post("/rondas/{ronda_id}/entregar")
