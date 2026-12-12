@@ -1,0 +1,343 @@
+"""Consumo y asignación: carrito compartido, platillos compartidos, rondas y cocina.
+
+Toda escritura toma el candado de la sesión, sube su versión y deja eventos en la
+misma transacción (ver sesiones.cambio).
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.modelos import Comensal, Item, Mesa, Platillo, Porcion, Restaurante, Ronda, SesionMesa, UsuarioStaff
+from app.servicios import consumo, reparto, tiempo_real
+from app.servicios.sesiones import Actor, ErrorSesion, auditar, bloquear_sesion, cambio
+
+EDITABLE = ("abierta", "cuenta_pedida")
+SIGUIENTE = {"nuevo": "preparando", "preparando": "listo", "listo": "entregado"}
+ANTERIOR = {"preparando": "nuevo", "listo": "preparando"}
+MAX_CANTIDAD = 50
+
+
+def canal_cocina(restaurante_id: uuid.UUID) -> str:
+    return f"cocina:{restaurante_id}"
+
+
+def canal_menu(restaurante_id: uuid.UUID) -> str:
+    return f"menu:{restaurante_id}"
+
+
+def _actor(quien: Comensal | UsuarioStaff) -> Actor:
+    return Actor("staff", quien.id) if isinstance(quien, UsuarioStaff) else Actor("comensal", quien.id)
+
+
+async def _sesion_editable(db: AsyncSession, sesion_id: uuid.UUID, quien: Comensal | UsuarioStaff) -> SesionMesa:
+    if isinstance(quien, UsuarioStaff):
+        sesion = await bloquear_sesion(db, sesion_id, quien.restaurante_id)
+    else:
+        if quien.sesion_id != sesion_id:
+            raise ErrorSesion("Únete a la mesa escaneando el QR", 403)
+        sesion = await bloquear_sesion(db, sesion_id)
+    if sesion.estado not in EDITABLE:
+        raise ErrorSesion("La mesa no está abierta" if sesion.estado != "cerrada" else "La mesa ya está cerrada")
+    return sesion
+
+
+async def _comensal_de_sesion(db: AsyncSession, sesion_id: uuid.UUID, comensal_id: uuid.UUID) -> Comensal:
+    c = await db.get(Comensal, comensal_id)
+    if c is None or c.sesion_id != sesion_id:
+        raise ErrorSesion("Ese comensal no está en esta mesa", 422)
+    return c
+
+
+async def _item_de_sesion(db: AsyncSession, sesion: SesionMesa, item_id: uuid.UUID) -> Item:
+    item = await db.get(Item, item_id)
+    if item is None or item.sesion_id != sesion.id:
+        raise ErrorSesion("Ese platillo no está en esta mesa", 404)
+    return item
+
+
+async def _recalcular_porciones(db: AsyncSession, item: Item, participantes: list[tuple[uuid.UUID, int]] | None = None) -> None:
+    """Reparte el importe del item entre sus participantes, sin dejar a nadie por debajo de lo ya pagado."""
+    actuales = list(await db.scalars(select(Porcion).where(Porcion.item_id == item.id)))
+    if participantes is None:
+        participantes = [(p.comensal_id, p.partes) for p in actuales]
+    participantes = sorted(participantes, key=lambda x: str(x[0]))
+    comprometido_por_id = await consumo.comprometido_por_porcion(db, [p.id for p in actuales])
+    comprometido = {p.comensal_id: comprometido_por_id.get(p.id, 0) for p in actuales if comprometido_por_id.get(p.id, 0)}
+    try:
+        nuevas = reparto.validar_cambio_participantes(consumo.importe_item(item), participantes, comprometido) if participantes else {}
+    except reparto.ErrorReparto as e:
+        raise ErrorSesion(str(e), 409) from e
+    partes = dict(participantes)
+    por_comensal = {p.comensal_id: p for p in actuales}
+    for comensal_id, monto in nuevas.items():
+        p = por_comensal.pop(comensal_id, None)
+        if p is None:
+            db.add(Porcion(item_id=item.id, comensal_id=comensal_id, partes=partes[comensal_id], monto_centavos=monto))
+        else:
+            p.partes, p.monto_centavos = partes[comensal_id], monto
+    for sobrante in por_comensal.values():
+        await db.delete(sobrante)
+    await db.flush()
+
+
+# --- carrito -----------------------------------------------------------------
+
+
+async def agregar(
+    db: AsyncSession,
+    sesion_id: uuid.UUID,
+    quien: Comensal | UsuarioStaff,
+    platillo_id: uuid.UUID,
+    cantidad: int,
+    notas: str = "",
+    para_comensal_id: uuid.UUID | None = None,
+) -> Item:
+    sesion = await _sesion_editable(db, sesion_id, quien)
+    if not 1 <= cantidad <= MAX_CANTIDAD:
+        raise ErrorSesion(f"La cantidad va de 1 a {MAX_CANTIDAD}", 422)
+    platillo = await db.get(Platillo, platillo_id)
+    if platillo is None or platillo.restaurante_id != sesion.restaurante_id or platillo.archivado:
+        raise ErrorSesion("Ese platillo no existe", 404)
+    if not platillo.disponible:
+        raise ErrorSesion(f"{platillo.nombre} ya no está disponible")
+
+    if isinstance(quien, UsuarioStaff):
+        if para_comensal_id is None:
+            raise ErrorSesion("Elige para qué comensal es el platillo", 422)
+        dueno = await _comensal_de_sesion(db, sesion.id, para_comensal_id)
+    else:
+        dueno = quien
+
+    item = Item(
+        sesion_id=sesion.id,
+        platillo_id=platillo.id,
+        agregado_por_comensal=dueno.id,
+        agregado_por_staff=quien.id if isinstance(quien, UsuarioStaff) else None,
+        nombre_snapshot=platillo.nombre,
+        precio_unitario_centavos=platillo.precio_centavos,
+        cantidad=cantidad,
+        notas=notas.strip()[:200],
+    )
+    db.add(item)
+    await db.flush()
+    await _recalcular_porciones(db, item, [(dueno.id, 1)])
+    await cambio(db, sesion)
+    await db.commit()
+    return item
+
+
+async def editar(
+    db: AsyncSession,
+    sesion_id: uuid.UUID,
+    quien: Comensal | UsuarioStaff,
+    item_id: uuid.UUID,
+    cantidad: int | None = None,
+    notas: str | None = None,
+) -> Item:
+    sesion = await _sesion_editable(db, sesion_id, quien)
+    item = await _item_de_sesion(db, sesion, item_id)
+    if item.ronda_id is not None:
+        raise ErrorSesion("Ese platillo ya se mandó a cocina")
+    if cantidad is not None:
+        if not 1 <= cantidad <= MAX_CANTIDAD:
+            raise ErrorSesion(f"La cantidad va de 1 a {MAX_CANTIDAD}", 422)
+        item.cantidad = cantidad
+    if notas is not None:
+        item.notas = notas.strip()[:200]
+    await db.flush()
+    await _recalcular_porciones(db, item)
+    await cambio(db, sesion)
+    await db.commit()
+    return item
+
+
+async def quitar(db: AsyncSession, sesion_id: uuid.UUID, quien: Comensal | UsuarioStaff, item_id: uuid.UUID) -> None:
+    sesion = await _sesion_editable(db, sesion_id, quien)
+    item = await _item_de_sesion(db, sesion, item_id)
+    if item.ronda_id is not None:
+        raise ErrorSesion("Ese platillo ya se mandó a cocina; pídele al mesero que lo cancele")
+    await db.delete(item)
+    await db.flush()
+    await cambio(db, sesion)
+    await db.commit()
+
+
+async def compartir(
+    db: AsyncSession,
+    sesion_id: uuid.UUID,
+    quien: Comensal | UsuarioStaff,
+    item_id: uuid.UUID,
+    participantes: list[tuple[uuid.UUID, int]],
+) -> Item:
+    """Quién comparte un platillo y en cuántas partes. Vale en el carrito y después de enviado."""
+    sesion = await _sesion_editable(db, sesion_id, quien)
+    item = await _item_de_sesion(db, sesion, item_id)
+    if item.cancelado:
+        raise ErrorSesion("Ese platillo está cancelado")
+    if not participantes:
+        raise ErrorSesion("Un platillo necesita al menos una persona", 422)
+    if len({c for c, _ in participantes}) != len(participantes):
+        raise ErrorSesion("Hay comensales repetidos", 422)
+    for comensal_id, partes in participantes:
+        await _comensal_de_sesion(db, sesion.id, comensal_id)
+        if not 1 <= partes <= 20:
+            raise ErrorSesion("Las partes van de 1 a 20", 422)
+    antes = [{"comensal_id": str(p.comensal_id), "partes": p.partes} for p in await db.scalars(select(Porcion).where(Porcion.item_id == item.id))]
+    await _recalcular_porciones(db, item, participantes)
+    if item.ronda_id is not None:
+        auditar(db, sesion, _actor(quien), "compartir_enviado", {"item_id": str(item.id), "porciones": antes},
+                {"porciones": [{"comensal_id": str(c), "partes": p} for c, p in participantes]})
+    await cambio(db, sesion)
+    await db.commit()
+    return item
+
+
+# --- rondas ------------------------------------------------------------------
+
+
+async def tarjeta_cocina(db: AsyncSession, ronda: Ronda) -> dict[str, Any]:
+    sesion = await db.get(SesionMesa, ronda.sesion_id)
+    mesa = await db.get(Mesa, sesion.mesa_id)
+    items = await db.scalars(select(Item).where(Item.ronda_id == ronda.id).order_by(Item.creado_en, Item.id))
+    return {
+        "id": str(ronda.id),
+        "sesion_id": str(ronda.sesion_id),
+        "mesa": mesa.numero,
+        "numero": ronda.numero,
+        "estado": ronda.estado,
+        "enviada_en": ronda.enviada_en.isoformat(),
+        "items": [
+            {"id": str(i.id), "nombre": i.nombre_snapshot, "cantidad": i.cantidad, "notas": i.notas, "cancelado": i.cancelado}
+            for i in items
+        ],
+    }
+
+
+async def enviar_ronda(db: AsyncSession, sesion_id: uuid.UUID, quien: Comensal | UsuarioStaff, version_esperada: int | None) -> Ronda:
+    """Manda el carrito a cocina. Con If-Match evita que dos personas manden la misma ronda."""
+    sesion = await _sesion_editable(db, sesion_id, quien)
+    if version_esperada is not None and version_esperada != sesion.version:
+        raise ErrorSesion("La mesa cambió mientras tanto; revisa el carrito y vuelve a enviar", 412)
+    restaurante = await db.get(Restaurante, sesion.restaurante_id)
+    if isinstance(quien, Comensal) and not restaurante.comensal_puede_enviar:
+        raise ErrorSesion("Pídele a tu mesero que envíe la ronda", 403)
+
+    carrito = list(await db.scalars(select(Item).where(Item.sesion_id == sesion.id, Item.ronda_id.is_(None)).order_by(Item.creado_en)))
+    if not carrito:
+        raise ErrorSesion("El carrito está vacío", 422)
+    agotados = list(
+        await db.scalars(select(Platillo.nombre).where(Platillo.id.in_([i.platillo_id for i in carrito]), Platillo.disponible.is_(False)))
+    )
+    if agotados:
+        raise ErrorSesion("Ya no hay: " + ", ".join(sorted(agotados)) + ". Quítalos del carrito para enviar.")
+
+    numero = (await db.scalar(select(func.max(Ronda.numero)).where(Ronda.sesion_id == sesion.id)) or 0) + 1
+    ronda = Ronda(
+        restaurante_id=sesion.restaurante_id,
+        sesion_id=sesion.id,
+        numero=numero,
+        estado="nuevo",
+        enviada_por_comensal=quien.id if isinstance(quien, Comensal) else None,
+        enviada_por_staff=quien.id if isinstance(quien, UsuarioStaff) else None,
+    )
+    db.add(ronda)
+    await db.flush()
+    for item in carrito:
+        item.ronda_id = ronda.id
+    if sesion.estado == "cuenta_pedida":
+        sesion.estado = "abierta"  # pidieron algo más
+    await db.flush()
+    await db.refresh(ronda)
+    auditar(db, sesion, _actor(quien), "enviar_ronda", None, {"ronda": numero, "items": len(carrito)})
+    tiempo_real.publicar(db, sesion.restaurante_id, canal_cocina(sesion.restaurante_id), "ronda.nueva", await tarjeta_cocina(db, ronda))
+    await cambio(db, sesion)
+    await db.commit()
+    return ronda
+
+
+async def cambiar_estado_ronda(db: AsyncSession, staff: UsuarioStaff, ronda_id: uuid.UUID, estado: str) -> Ronda:
+    """Cocina avanza (o regresa un paso) la tarjeta; el mesero marca entregado."""
+    ronda = await db.scalar(select(Ronda).where(Ronda.id == ronda_id, Ronda.restaurante_id == staff.restaurante_id))
+    if ronda is None:
+        raise ErrorSesion("Esa ronda no existe", 404)
+    sesion = await bloquear_sesion(db, ronda.sesion_id, staff.restaurante_id)
+    await db.refresh(ronda, with_for_update=True)
+    if estado not in (SIGUIENTE.get(ronda.estado), ANTERIOR.get(ronda.estado)):
+        raise ErrorSesion(f"No se puede pasar de {ronda.estado} a {estado}")
+    if estado == "entregado" and staff.rol == "cocina":
+        raise ErrorSesion("El mesero marca la entrega", 403)
+    ronda.estado = estado
+    ronda.estado_cambiado_en = datetime.now(timezone.utc)
+    await db.flush()
+    tiempo_real.publicar(
+        db, staff.restaurante_id, canal_cocina(staff.restaurante_id), "ronda.actualizada", {"id": str(ronda.id), "estado": estado}
+    )
+    await cambio(db, sesion)
+    await db.commit()
+    return ronda
+
+
+async def cancelar_item(db: AsyncSession, staff: UsuarioStaff, item_id: uuid.UUID, motivo: str) -> Item:
+    motivo = (motivo or "").strip()
+    if not motivo:
+        raise ErrorSesion("Escribe el motivo de la cancelación", 422)
+    item = await db.get(Item, item_id)
+    if item is None:
+        raise ErrorSesion("Ese platillo no existe", 404)
+    sesion = await bloquear_sesion(db, item.sesion_id, staff.restaurante_id)
+    await db.refresh(item, with_for_update=True)
+    if item.ronda_id is None:
+        raise ErrorSesion("Ese platillo sigue en el carrito; se quita, no se cancela", 422)
+    if item.cancelado:
+        raise ErrorSesion("Ese platillo ya estaba cancelado")
+    porciones = list(await db.scalars(select(Porcion).where(Porcion.item_id == item.id)))
+    comprometido = await consumo.comprometido_por_porcion(db, [p.id for p in porciones])
+    if any(comprometido.values()):
+        # Fase 4: lo ya pagado se vuelve saldo a favor en vez de bloquear.
+        raise ErrorSesion("Ese platillo ya tiene pagos; resuélvelo desde la cuenta")
+    item.cancelado = True
+    item.cancelado_por_staff = staff.id
+    item.motivo_cancelacion = motivo
+    for p in porciones:
+        p.monto_centavos = 0
+    await db.flush()
+    auditar(db, sesion, Actor("staff", staff.id), "cancelar_item", {"item_id": str(item.id), "nombre": item.nombre_snapshot}, {"motivo": motivo})
+    tiempo_real.publicar(
+        db, staff.restaurante_id, canal_cocina(staff.restaurante_id), "item.cancelado", {"ronda_id": str(item.ronda_id), "item_id": str(item.id)}
+    )
+    await cambio(db, sesion)
+    await db.commit()
+    return item
+
+
+# --- cocina ------------------------------------------------------------------
+
+
+async def tablero(db: AsyncSession, restaurante_id: uuid.UUID) -> list[dict[str, Any]]:
+    rondas = await db.scalars(
+        select(Ronda)
+        .where(Ronda.restaurante_id == restaurante_id, Ronda.estado.in_(("nuevo", "preparando", "listo")))
+        .order_by(Ronda.enviada_en, Ronda.numero)
+    )
+    return [await tarjeta_cocina(db, r) for r in rondas]
+
+
+async def disponibilidad(db: AsyncSession, staff: UsuarioStaff, platillo_id: uuid.UUID, disponible: bool) -> Platillo:
+    platillo = await db.scalar(
+        select(Platillo).where(Platillo.id == platillo_id, Platillo.restaurante_id == staff.restaurante_id).with_for_update()
+    )
+    if platillo is None:
+        raise ErrorSesion("Ese platillo no existe", 404)
+    if platillo.disponible != disponible:
+        platillo.disponible = disponible
+        tiempo_real.publicar(
+            db, staff.restaurante_id, canal_menu(staff.restaurante_id), "menu.disponibilidad", {"platillo_id": str(platillo.id), "disponible": disponible}
+        )
+    await db.commit()
+    return platillo

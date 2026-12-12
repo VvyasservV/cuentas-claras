@@ -1,0 +1,40 @@
+"""Configuración desde variables de entorno (nunca llaves en el código)."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+
+
+def _url_async(url: str) -> str:
+    # Render da postgres://...; SQLAlchemy async necesita postgresql+asyncpg://
+    for prefijo in ("postgres://", "postgresql://"):
+        if url.startswith(prefijo):
+            return "postgresql+asyncpg://" + url[len(prefijo):]
+    return url
+
+
+@dataclass(frozen=True)
+class Config:
+    database_url: str = field(default_factory=lambda: _url_async(os.environ.get("DATABASE_URL", "")))
+    secret_key: str = field(default_factory=lambda: os.environ.get("SECRET_KEY", ""))
+    cookies_seguras: bool = field(default_factory=lambda: os.environ.get("COOKIES_SEGURAS", "1") == "1")
+    duracion_sesion_staff_h: int = field(default_factory=lambda: int(os.environ.get("DURACION_SESION_STAFF_H", "12")))
+    fernet_key: str = field(default_factory=lambda: os.environ.get("FERNET_KEY", ""))
+    pey_modo: str = field(default_factory=lambda: os.environ.get("PEY_MODO", "live"))  # live | simulado
+    pey_base_url: str = field(default_factory=lambda: os.environ.get("PEY_BASE_URL", "https://api.pey.mx"))
+    cobro_expiracion_s: int = field(default_factory=lambda: int(os.environ.get("COBRO_EXPIRACION_S", "600")))
+
+    def validar(self) -> None:
+        if not self.database_url:
+            raise RuntimeError("Falta DATABASE_URL")
+        if len(self.secret_key) < 32:
+            raise RuntimeError("SECRET_KEY debe tener al menos 32 caracteres")
+        if self.pey_modo not in ("live", "simulado"):
+            raise RuntimeError("PEY_MODO debe ser live o simulado")
+        if self.pey_modo == "live" and not self.fernet_key:
+            raise RuntimeError("Falta FERNET_KEY para guardar las llaves de pey cifradas")
+
+
+def cargar() -> Config:
+    return Config()
