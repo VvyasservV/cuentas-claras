@@ -1,0 +1,97 @@
+"""Vista del mesero (/mesero): operar mesas sin depender del celular de los comensales."""
+
+from __future__ import annotations
+
+import uuid
+
+from fastapi import APIRouter, Depends, Header
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app import db as base
+from app.db import sesion_db
+from app.dependencias import con_rol
+from app.modelos import Mesa, SesionMesa, UsuarioStaff
+from app.servicios import sesiones, tiempo_real
+
+router = APIRouter(prefix="/api/mesero", tags=["mesero"])
+mesero = con_rol("mesero", "dueno")
+
+
+class NuevoComensal(BaseModel):
+    alias: str = Field(min_length=1, max_length=40)
+
+
+class Mover(BaseModel):
+    mesa_id: uuid.UUID
+
+
+class Cerrar(BaseModel):
+    motivo: str | None = Field(default=None, max_length=500)
+
+
+@router.get("/mesas")
+async def mesas(staff: UsuarioStaff = Depends(mesero), db: AsyncSession = Depends(sesion_db)):
+    filas = (
+        await db.execute(
+            select(Mesa, SesionMesa)
+            .outerjoin(SesionMesa, (SesionMesa.mesa_id == Mesa.id) & SesionMesa.estado.in_(sesiones.ACTIVAS))
+            .where(Mesa.restaurante_id == staff.restaurante_id, Mesa.activa.is_(True))
+            .order_by(Mesa.numero)
+        )
+    ).all()
+    resultado = []
+    for mesa, sesion in filas:
+        resultado.append(
+            {
+                "id": str(mesa.id),
+                "numero": mesa.numero,
+                "estado": sesion.estado if sesion else "libre",
+                "sesion": await sesiones.snapshot(db, sesion, para_staff=True) if sesion else None,
+            }
+        )
+    return resultado
+
+
+@router.post("/mesas/{mesa_id}/abrir")
+async def abrir(mesa_id: uuid.UUID, staff: UsuarioStaff = Depends(mesero), db: AsyncSession = Depends(sesion_db)):
+    sesion = await sesiones.abrir_por_mesero(db, staff, mesa_id)
+    return await sesiones.snapshot(db, sesion, para_staff=True)
+
+
+@router.get("/sesiones/{sesion_id}")
+async def ver(sesion_id: uuid.UUID, staff: UsuarioStaff = Depends(mesero), db: AsyncSession = Depends(sesion_db)):
+    sesion = await db.scalar(select(SesionMesa).where(SesionMesa.id == sesion_id, SesionMesa.restaurante_id == staff.restaurante_id))
+    if sesion is None:
+        raise sesiones.ErrorSesion("Esta sesión no existe", 404)
+    return await sesiones.snapshot(db, sesion, para_staff=True)
+
+
+@router.post("/sesiones/{sesion_id}/comensales", status_code=201)
+async def comensal(sesion_id: uuid.UUID, datos: NuevoComensal, staff: UsuarioStaff = Depends(mesero), db: AsyncSession = Depends(sesion_db)):
+    c = await sesiones.comensal_sin_telefono(db, staff, sesion_id, datos.alias)
+    return {"id": str(c.id), "alias": c.alias, "color": c.color, "sin_telefono": True}
+
+
+@router.post("/sesiones/{sesion_id}/mover")
+async def mover(sesion_id: uuid.UUID, datos: Mover, staff: UsuarioStaff = Depends(mesero), db: AsyncSession = Depends(sesion_db)):
+    sesion = await sesiones.mover(db, staff, sesion_id, datos.mesa_id)
+    return await sesiones.snapshot(db, sesion, para_staff=True)
+
+
+@router.post("/sesiones/{sesion_id}/cerrar")
+async def cerrar(sesion_id: uuid.UUID, datos: Cerrar, staff: UsuarioStaff = Depends(mesero), db: AsyncSession = Depends(sesion_db)):
+    # Saldo real llega en la fase 4 con los pagos; mientras no hay consumo es 0.
+    sesion = await sesiones.cerrar(db, staff, sesion_id, saldo_pendiente=0, motivo=datos.motivo)
+    return await sesiones.snapshot(db, sesion, para_staff=True)
+
+
+@router.get("/eventos")
+async def eventos(staff: UsuarioStaff = Depends(mesero), last_event_id: int | None = Header(default=None)):
+    return StreamingResponse(
+        tiempo_real.stream(base.fabrica(), [tiempo_real.canal_piso(staff.restaurante_id)], last_event_id),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
