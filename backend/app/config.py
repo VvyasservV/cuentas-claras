@@ -20,12 +20,20 @@ class Config:
     secret_key: str = field(default_factory=lambda: os.environ.get("SECRET_KEY", ""))
     cookies_seguras: bool = field(default_factory=lambda: os.environ.get("COOKIES_SEGURAS", "1") == "1")
     duracion_sesion_staff_h: int = field(default_factory=lambda: int(os.environ.get("DURACION_SESION_STAFF_H", "12")))
+    fernet_key: str = field(default_factory=lambda: os.environ.get("FERNET_KEY", ""))
+    pey_modo: str = field(default_factory=lambda: os.environ.get("PEY_MODO", "live"))  # live | simulado
+    pey_base_url: str = field(default_factory=lambda: os.environ.get("PEY_BASE_URL", "https://api.pey.mx"))
+    cobro_expiracion_s: int = field(default_factory=lambda: int(os.environ.get("COBRO_EXPIRACION_S", "600")))
 
     def validar(self) -> None:
         if not self.database_url:
             raise RuntimeError("Falta DATABASE_URL")
         if len(self.secret_key) < 32:
             raise RuntimeError("SECRET_KEY debe tener al menos 32 caracteres")
+        if self.pey_modo not in ("live", "simulado"):
+            raise RuntimeError("PEY_MODO debe ser live o simulado")
+        if self.pey_modo == "live" and not self.fernet_key:
+            raise RuntimeError("Falta FERNET_KEY para guardar las llaves de pey cifradas")
 
 
 def cargar() -> Config:
