@@ -8,6 +8,7 @@ from sqlalchemy import text
 
 from app import config as cfg_mod, db
 from app.rutas import auth, cliente, cocina, mesero, panel
+from app.servicios.cobros import fabrica_pey
 from app.servicios.sesiones import ErrorSesion
 
 
@@ -23,6 +24,7 @@ def crear_app(config: cfg_mod.Config | None = None) -> FastAPI:
 
     app = FastAPI(title="Cuentas Claras", lifespan=vida)
     app.state.config = config
+    app.state.pey_de = fabrica_pey(config)  # las pruebas lo cambian por un pey falso
 
     @app.exception_handler(ErrorSesion)
     async def _error_sesion(_: Request, e: ErrorSesion):
