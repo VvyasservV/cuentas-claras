@@ -1,0 +1,263 @@
+"""Sesiones de mesa y comensales: abrir, unirse, autorizar, mover y cerrar.
+
+Cada cambio sube la `version` de la sesión, escribe un evento y, si es sensible,
+una fila de auditoría, todo en la misma transacción.
+"""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app import seguridad
+from app.modelos import Auditoria, Comensal, Mesa, Restaurante, SesionMesa, UsuarioStaff
+from app.servicios import tiempo_real
+
+COLORES = ("#E4572E", "#17BEBB", "#FFC914", "#76B041", "#9C6ADE", "#F28AB2", "#2E86AB", "#C97B4A")
+ACTIVAS = ("por_autorizar", "abierta", "cuenta_pedida")
+
+
+class ErrorSesion(Exception):
+    def __init__(self, mensaje: str, codigo: int = 409):
+        super().__init__(mensaje)
+        self.mensaje = mensaje
+        self.codigo = codigo
+
+
+@dataclass
+class Actor:
+    tipo: str  # staff | comensal | sistema
+    id: uuid.UUID | None = None
+
+
+def _limpiar_alias(alias: str) -> str:
+    alias = " ".join(alias.split())
+    if not 1 <= len(alias) <= 40:
+        raise ErrorSesion("El alias debe tener entre 1 y 40 caracteres", 422)
+    return alias
+
+
+async def mesa_por_qr(db: AsyncSession, qr_token: str) -> tuple[Mesa, Restaurante]:
+    fila = (
+        await db.execute(
+            select(Mesa, Restaurante)
+            .join(Restaurante, Restaurante.id == Mesa.restaurante_id)
+            .where(Mesa.qr_token == qr_token, Mesa.activa.is_(True))
+        )
+    ).first()
+    if fila is None:
+        raise ErrorSesion("Esta mesa no existe", 404)
+    return fila[0], fila[1]
+
+
+async def sesion_activa(db: AsyncSession, mesa_id: uuid.UUID, bloquear: bool = False) -> SesionMesa | None:
+    q = select(SesionMesa).where(SesionMesa.mesa_id == mesa_id, SesionMesa.estado.in_(ACTIVAS))
+    if bloquear:
+        q = q.with_for_update()
+    return await db.scalar(q)
+
+
+async def _bloquear_mesa(db: AsyncSession, mesa_id: uuid.UUID) -> Mesa:
+    """Serializa aperturas de la misma mesa: dos escaneos al mismo tiempo no abren dos sesiones."""
+    mesa = await db.scalar(select(Mesa).where(Mesa.id == mesa_id).with_for_update())
+    if mesa is None:
+        raise ErrorSesion("Esta mesa no existe", 404)
+    return mesa
+
+
+async def bloquear_sesion(db: AsyncSession, sesion_id: uuid.UUID, restaurante_id: uuid.UUID | None = None) -> SesionMesa:
+    q = select(SesionMesa).where(SesionMesa.id == sesion_id).with_for_update()
+    if restaurante_id is not None:
+        q = q.where(SesionMesa.restaurante_id == restaurante_id)
+    sesion = await db.scalar(q)
+    if sesion is None:
+        raise ErrorSesion("Esta sesión no existe", 404)
+    return sesion
+
+
+def _auditar(db: AsyncSession, sesion: SesionMesa, actor: Actor, accion: str, antes=None, despues=None) -> None:
+    db.add(
+        Auditoria(
+            restaurante_id=sesion.restaurante_id,
+            sesion_id=sesion.id,
+            actor_tipo=actor.tipo,
+            actor_id=actor.id,
+            accion=accion,
+            antes=antes,
+            despues=despues,
+        )
+    )
+
+
+async def snapshot(db: AsyncSession, sesion: SesionMesa, para_staff: bool = False, yo: uuid.UUID | None = None) -> dict[str, Any]:
+    mesa = await db.get(Mesa, sesion.mesa_id)
+    comensales = await db.scalars(select(Comensal).where(Comensal.sesion_id == sesion.id).order_by(Comensal.unido_en, Comensal.id))
+    datos: dict[str, Any] = {
+        "id": str(sesion.id),
+        "mesa": {"id": str(mesa.id), "numero": mesa.numero},
+        "estado": sesion.estado,
+        "version": sesion.version,
+        "comensales": [
+            {"id": str(c.id), "alias": c.alias, "color": c.color, "sin_telefono": c.sin_telefono} for c in comensales
+        ],
+        "yo": str(yo) if yo else None,
+    }
+    if para_staff:
+        datos["codigo_corto"] = sesion.codigo_corto
+    return datos
+
+
+async def _cambio(db: AsyncSession, sesion: SesionMesa, tipo_piso: str = "sesion.actualizada") -> None:
+    """Sube la versión y avisa a la mesa (snapshot sin datos de staff) y al piso."""
+    sesion.version += 1
+    await db.flush()
+    publico = await snapshot(db, sesion)
+    tiempo_real.publicar(db, sesion.restaurante_id, tiempo_real.canal_sesion(sesion.id), "sesion.snapshot", publico, sesion.version)
+    tiempo_real.publicar(
+        db,
+        sesion.restaurante_id,
+        tiempo_real.canal_piso(sesion.restaurante_id),
+        tipo_piso,
+        {"sesion_id": str(sesion.id), "mesa_id": str(sesion.mesa_id), "estado": sesion.estado, "comensales": len(publico["comensales"])},
+        sesion.version,
+    )
+
+
+async def _nueva_sesion(db: AsyncSession, mesa: Mesa, estado: str, actor: Actor) -> SesionMesa:
+    sesion = SesionMesa(
+        restaurante_id=mesa.restaurante_id,
+        mesa_id=mesa.id,
+        estado=estado,
+        codigo_corto=seguridad.codigo_corto(),
+        version=0,
+        abierta_por_staff=actor.id if actor.tipo == "staff" else None,
+    )
+    db.add(sesion)
+    await db.flush()
+    _auditar(db, sesion, actor, "abrir_mesa", despues={"estado": estado})
+    return sesion
+
+
+async def _agregar_comensal(db: AsyncSession, sesion: SesionMesa, alias: str, *, sin_telefono: bool, staff_id=None) -> tuple[Comensal, str | None]:
+    n = await db.scalar(select(func.count()).select_from(Comensal).where(Comensal.sesion_id == sesion.id))
+    token = None if sin_telefono else seguridad.nuevo_token()
+    comensal = Comensal(
+        sesion_id=sesion.id,
+        alias=_limpiar_alias(alias),
+        color=COLORES[n % len(COLORES)],
+        token_hash=seguridad.hash_token(token) if token else None,
+        sin_telefono=sin_telefono,
+        creado_por_staff=staff_id,
+    )
+    db.add(comensal)
+    await db.flush()
+    return comensal, token
+
+
+async def unirse(db: AsyncSession, qr_token: str, alias: str, codigo: str | None = None) -> tuple[SesionMesa, Comensal, str]:
+    """Un comensal escanea el QR. Abre la sesión si el restaurante lo permite."""
+    mesa, restaurante = await mesa_por_qr(db, qr_token)
+    await _bloquear_mesa(db, mesa.id)
+    sesion = await sesion_activa(db, mesa.id, bloquear=True)
+
+    if sesion is None:
+        if restaurante.apertura_sesion == "mesero":
+            raise ErrorSesion("Pide a tu mesero que abra la mesa")
+        estado = "abierta" if restaurante.apertura_sesion == "cliente" else "por_autorizar"
+        sesion = await _nueva_sesion(db, mesa, estado, Actor("sistema"))
+    elif restaurante.pide_codigo_sesion and codigo != sesion.codigo_corto:
+        raise ErrorSesion("El código de la mesa no coincide; pídeselo a tu mesero", 403)
+
+    comensal, token = await _agregar_comensal(db, sesion, alias, sin_telefono=False)
+    await _cambio(db, sesion, "sesion.abierta" if sesion.version == 0 else "sesion.actualizada")
+    await db.commit()
+    return sesion, comensal, token
+
+
+async def comensal_por_token(db: AsyncSession, token: str | None) -> Comensal | None:
+    if not token:
+        return None
+    return await db.scalar(select(Comensal).where(Comensal.token_hash == seguridad.hash_token(token)))
+
+
+async def abrir_por_mesero(db: AsyncSession, staff: UsuarioStaff, mesa_id: uuid.UUID) -> SesionMesa:
+    mesa = await _bloquear_mesa(db, mesa_id)
+    if mesa.restaurante_id != staff.restaurante_id:
+        raise ErrorSesion("Esta mesa no existe", 404)
+    actor = Actor("staff", staff.id)
+    sesion = await sesion_activa(db, mesa.id, bloquear=True)
+    if sesion is None:
+        sesion = await _nueva_sesion(db, mesa, "abierta", actor)
+        await _cambio(db, sesion, "sesion.abierta")
+    elif sesion.estado == "por_autorizar":
+        sesion.estado = "abierta"
+        sesion.abierta_por_staff = staff.id
+        _auditar(db, sesion, actor, "autorizar_mesa", {"estado": "por_autorizar"}, {"estado": "abierta"})
+        await _cambio(db, sesion)
+    else:
+        raise ErrorSesion("La mesa ya está abierta")
+    await db.commit()
+    return sesion
+
+
+async def comensal_sin_telefono(db: AsyncSession, staff: UsuarioStaff, sesion_id: uuid.UUID, alias: str) -> Comensal:
+    sesion = await bloquear_sesion(db, sesion_id, staff.restaurante_id)
+    if sesion.estado == "cerrada":
+        raise ErrorSesion("La mesa ya está cerrada")
+    comensal, _ = await _agregar_comensal(db, sesion, alias, sin_telefono=True, staff_id=staff.id)
+    await _cambio(db, sesion)
+    await db.commit()
+    return comensal
+
+
+async def mover(db: AsyncSession, staff: UsuarioStaff, sesion_id: uuid.UUID, mesa_destino_id: uuid.UUID) -> SesionMesa:
+    sesion = await bloquear_sesion(db, sesion_id, staff.restaurante_id)
+    if sesion.estado == "cerrada":
+        raise ErrorSesion("La mesa ya está cerrada")
+    destino = await _bloquear_mesa(db, mesa_destino_id)
+    if destino.restaurante_id != staff.restaurante_id or not destino.activa:
+        raise ErrorSesion("Esa mesa no existe", 404)
+    if destino.id == sesion.mesa_id:
+        raise ErrorSesion("La sesión ya está en esa mesa", 422)
+    if await sesion_activa(db, destino.id) is not None:
+        raise ErrorSesion("La mesa destino está ocupada")
+    antes = {"mesa_id": str(sesion.mesa_id)}
+    sesion.mesa_id = destino.id
+    _auditar(db, sesion, Actor("staff", staff.id), "mover_mesa", antes, {"mesa_id": str(destino.id)})
+    await _cambio(db, sesion)
+    await db.commit()
+    return sesion
+
+
+async def pedir_cuenta(db: AsyncSession, sesion_id: uuid.UUID) -> SesionMesa:
+    sesion = await bloquear_sesion(db, sesion_id)
+    if sesion.estado != "abierta":
+        raise ErrorSesion("Solo se puede pedir la cuenta de una mesa abierta")
+    sesion.estado = "cuenta_pedida"
+    await _cambio(db, sesion)
+    await db.commit()
+    return sesion
+
+
+async def cerrar(db: AsyncSession, staff: UsuarioStaff, sesion_id: uuid.UUID, saldo_pendiente: int, motivo: str | None) -> SesionMesa:
+    """El mesero confirma el cierre. Con saldo pendiente exige motivo y queda en auditoría."""
+    sesion = await bloquear_sesion(db, sesion_id, staff.restaurante_id)
+    if sesion.estado == "cerrada":
+        raise ErrorSesion("La mesa ya está cerrada")
+    motivo = (motivo or "").strip() or None
+    if saldo_pendiente > 0 and not motivo:
+        raise ErrorSesion("La mesa tiene saldo pendiente; escribe el motivo para cerrarla", 422)
+    antes = {"estado": sesion.estado, "saldo_pendiente": saldo_pendiente}
+    sesion.estado = "cerrada"
+    sesion.cerrada_por_staff = staff.id
+    sesion.cerrada_en = datetime.now(timezone.utc)
+    sesion.motivo_cierre = motivo
+    _auditar(db, sesion, Actor("staff", staff.id), "cerrar_mesa", antes, {"estado": "cerrada", "motivo": motivo})
+    await _cambio(db, sesion, "sesion.cerrada")
+    await db.commit()
+    return sesion
