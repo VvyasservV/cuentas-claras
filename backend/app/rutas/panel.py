@@ -1,0 +1,253 @@
+"""Panel del dueño: marca, impresora, menú y mesas."""
+
+from __future__ import annotations
+
+import secrets
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field, HttpUrl
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db import sesion_db
+from app.dependencias import con_rol, staff_actual
+from app.modelos import Auditoria, Categoria, Mesa, Platillo, Restaurante, UsuarioStaff
+from app.servicios import marca as marcas, tiempo_real
+from app.servicios.pedidos import canal_menu
+
+router = APIRouter(prefix="/api/panel", tags=["panel"])
+dueno = con_rol("dueno")
+
+
+async def _restaurante(db: AsyncSession, staff: UsuarioStaff, bloquear: bool = False) -> Restaurante:
+    q = select(Restaurante).where(Restaurante.id == staff.restaurante_id)
+    if bloquear:
+        q = q.with_for_update()
+    return await db.scalar(q)
+
+
+def _auditar(db: AsyncSession, staff: UsuarioStaff, accion: str, antes=None, despues=None) -> None:
+    db.add(Auditoria(restaurante_id=staff.restaurante_id, actor_tipo="staff", actor_id=staff.id, accion=accion, antes=antes, despues=despues))
+
+
+# --- Configuración que lee todo el equipo (mesero, cocina, caja) ---
+
+
+@router.get("/config")
+async def ver_config(staff: UsuarioStaff = Depends(staff_actual), db: AsyncSession = Depends(sesion_db)):
+    r = await _restaurante(db, staff)
+    return {
+        "restaurante": {"nombre": r.nombre, "slug": r.slug},
+        "marca": marcas.marca_de(r.marca).publica(),
+        "impresion": marcas.impresion_de(r.impresion).model_dump() | {"columnas": marcas.impresion_de(r.impresion).columnas},
+        "ajustes": {
+            "modo_cocina": r.modo_cocina,
+            "apertura_sesion": r.apertura_sesion,
+            "comensal_puede_enviar": r.comensal_puede_enviar,
+            "pide_codigo_sesion": r.pide_codigo_sesion,
+        },
+    }
+
+
+# --- Marca e impresora (solo el dueño) ---
+
+
+@router.put("/marca")
+async def guardar_marca(datos: marcas.Marca, staff: UsuarioStaff = Depends(dueno), db: AsyncSession = Depends(sesion_db)):
+    r = await _restaurante(db, staff, bloquear=True)
+    antes = r.marca
+    r.marca = datos.model_dump(mode="json")
+    _auditar(db, staff, "marca.actualizar", antes, r.marca)
+    tiempo_real.publicar(db, r.id, canal_menu(r.id), "menu.marca", datos.publica())
+    await db.commit()
+    return datos.publica()
+
+
+@router.put("/impresion")
+async def guardar_impresion(datos: marcas.Impresion, staff: UsuarioStaff = Depends(dueno), db: AsyncSession = Depends(sesion_db)):
+    r = await _restaurante(db, staff, bloquear=True)
+    r.impresion = datos.model_dump()
+    _auditar(db, staff, "impresion.actualizar", None, r.impresion)
+    await db.commit()
+    return r.impresion | {"columnas": datos.columnas}
+
+
+class Ajustes(BaseModel):
+    apertura_sesion: str | None = None
+    comensal_puede_enviar: bool | None = None
+    pide_codigo_sesion: bool | None = None
+
+
+@router.patch("/ajustes")
+async def guardar_ajustes(datos: Ajustes, staff: UsuarioStaff = Depends(dueno), db: AsyncSession = Depends(sesion_db)):
+    from app.modelos import APERTURAS
+
+    r = await _restaurante(db, staff, bloquear=True)
+    cambios = datos.model_dump(exclude_none=True)
+    if "apertura_sesion" in cambios and cambios["apertura_sesion"] not in APERTURAS:
+        raise HTTPException(422, "Forma de abrir la mesa no válida")
+    for k, v in cambios.items():
+        setattr(r, k, v)
+    _auditar(db, staff, "ajustes.actualizar", None, cambios)
+    await db.commit()
+    return cambios
+
+
+# --- Menú ---
+
+
+class NuevaCategoria(BaseModel):
+    nombre: str = Field(min_length=1, max_length=80)
+    orden: int = 0
+
+
+class EditarCategoria(BaseModel):
+    nombre: str | None = Field(default=None, min_length=1, max_length=80)
+    orden: int | None = None
+    activa: bool | None = None
+
+
+class NuevoPlatillo(BaseModel):
+    categoria_id: uuid.UUID
+    nombre: str = Field(min_length=1, max_length=120)
+    descripcion: str = Field(default="", max_length=500)
+    precio_centavos: int = Field(gt=0, le=10_000_000)
+    foto_url: HttpUrl | None = None
+    orden: int = 0
+
+
+class EditarPlatillo(BaseModel):
+    categoria_id: uuid.UUID | None = None
+    nombre: str | None = Field(default=None, min_length=1, max_length=120)
+    descripcion: str | None = Field(default=None, max_length=500)
+    precio_centavos: int | None = Field(default=None, gt=0, le=10_000_000)
+    foto_url: HttpUrl | None = None
+    orden: int | None = None
+    disponible: bool | None = None
+    archivado: bool | None = None
+
+
+def _platillo(p: Platillo) -> dict:
+    return {
+        "id": str(p.id),
+        "categoria_id": str(p.categoria_id),
+        "nombre": p.nombre,
+        "descripcion": p.descripcion,
+        "precio_centavos": p.precio_centavos,
+        "foto_url": p.foto_url,
+        "disponible": p.disponible,
+        "archivado": p.archivado,
+        "orden": p.orden,
+    }
+
+
+async def _categoria(db: AsyncSession, staff: UsuarioStaff, categoria_id: uuid.UUID) -> Categoria:
+    c = await db.get(Categoria, categoria_id)
+    if c is None or c.restaurante_id != staff.restaurante_id:
+        raise HTTPException(404, "Esa categoría no existe")
+    return c
+
+
+async def _platillo_de(db: AsyncSession, staff: UsuarioStaff, platillo_id: uuid.UUID) -> Platillo:
+    p = await db.get(Platillo, platillo_id)
+    if p is None or p.restaurante_id != staff.restaurante_id:
+        raise HTTPException(404, "Ese platillo no existe")
+    return p
+
+
+@router.get("/menu")
+async def ver_menu(staff: UsuarioStaff = Depends(dueno), db: AsyncSession = Depends(sesion_db)):
+    cats = await db.scalars(select(Categoria).where(Categoria.restaurante_id == staff.restaurante_id).order_by(Categoria.orden, Categoria.nombre))
+    plats = await db.scalars(select(Platillo).where(Platillo.restaurante_id == staff.restaurante_id).order_by(Platillo.orden, Platillo.nombre))
+    return {
+        "categorias": [{"id": str(c.id), "nombre": c.nombre, "orden": c.orden, "activa": c.activa} for c in cats],
+        "platillos": [_platillo(p) for p in plats],
+    }
+
+
+@router.post("/categorias", status_code=201)
+async def crear_categoria(datos: NuevaCategoria, staff: UsuarioStaff = Depends(dueno), db: AsyncSession = Depends(sesion_db)):
+    c = Categoria(restaurante_id=staff.restaurante_id, nombre=datos.nombre.strip(), orden=datos.orden)
+    db.add(c)
+    await db.commit()
+    return {"id": str(c.id), "nombre": c.nombre, "orden": c.orden, "activa": c.activa}
+
+
+@router.patch("/categorias/{categoria_id}")
+async def editar_categoria(categoria_id: uuid.UUID, datos: EditarCategoria, staff: UsuarioStaff = Depends(dueno), db: AsyncSession = Depends(sesion_db)):
+    c = await _categoria(db, staff, categoria_id)
+    for k, v in datos.model_dump(exclude_none=True).items():
+        setattr(c, k, v)
+    await db.commit()
+    return {"id": str(c.id), "nombre": c.nombre, "orden": c.orden, "activa": c.activa}
+
+
+@router.post("/platillos", status_code=201)
+async def crear_platillo(datos: NuevoPlatillo, staff: UsuarioStaff = Depends(dueno), db: AsyncSession = Depends(sesion_db)):
+    await _categoria(db, staff, datos.categoria_id)
+    p = Platillo(
+        restaurante_id=staff.restaurante_id,
+        categoria_id=datos.categoria_id,
+        nombre=datos.nombre.strip(),
+        descripcion=datos.descripcion.strip(),
+        precio_centavos=datos.precio_centavos,
+        foto_url=str(datos.foto_url) if datos.foto_url else None,
+        orden=datos.orden,
+    )
+    db.add(p)
+    await db.commit()
+    return _platillo(p)
+
+
+@router.patch("/platillos/{platillo_id}")
+async def editar_platillo(platillo_id: uuid.UUID, datos: EditarPlatillo, staff: UsuarioStaff = Depends(dueno), db: AsyncSession = Depends(sesion_db)):
+    p = await _platillo_de(db, staff, platillo_id)
+    cambios = datos.model_dump(exclude_unset=True, mode="json")
+    if "categoria_id" in cambios and cambios["categoria_id"]:
+        await _categoria(db, staff, uuid.UUID(cambios["categoria_id"]))
+        cambios["categoria_id"] = uuid.UUID(cambios["categoria_id"])
+    antes = {"precio_centavos": p.precio_centavos} if "precio_centavos" in cambios else None
+    for k, v in cambios.items():
+        if v is None and k not in ("foto_url",):
+            continue
+        setattr(p, k, v)
+    if antes:
+        # Los items ya pedidos guardan su precio; cambiarlo aquí solo afecta pedidos nuevos.
+        _auditar(db, staff, "platillo.precio", antes, {"precio_centavos": p.precio_centavos, "platillo_id": str(p.id)})
+    tiempo_real.publicar(db, staff.restaurante_id, canal_menu(staff.restaurante_id), "menu.actualizado", {"platillo_id": str(p.id)})
+    await db.commit()
+    return _platillo(p)
+
+
+# --- Mesas ---
+
+
+class NuevaMesa(BaseModel):
+    numero: str = Field(min_length=1, max_length=20)
+
+
+@router.get("/mesas")
+async def ver_mesas(staff: UsuarioStaff = Depends(dueno), db: AsyncSession = Depends(sesion_db)):
+    mesas = await db.scalars(select(Mesa).where(Mesa.restaurante_id == staff.restaurante_id).order_by(func.length(Mesa.numero), Mesa.numero))
+    return [{"id": str(m.id), "numero": m.numero, "qr_token": m.qr_token, "activa": m.activa} for m in mesas]
+
+
+@router.post("/mesas", status_code=201)
+async def crear_mesa(datos: NuevaMesa, staff: UsuarioStaff = Depends(dueno), db: AsyncSession = Depends(sesion_db)):
+    m = Mesa(restaurante_id=staff.restaurante_id, numero=datos.numero.strip(), qr_token=secrets.token_urlsafe(12))
+    db.add(m)
+    await db.commit()
+    return {"id": str(m.id), "numero": m.numero, "qr_token": m.qr_token, "activa": m.activa}
+
+
+@router.post("/mesas/{mesa_id}/nuevo-qr")
+async def rotar_qr(mesa_id: uuid.UUID, staff: UsuarioStaff = Depends(dueno), db: AsyncSession = Depends(sesion_db)):
+    """Por si alguien se llevó foto del QR: el viejo deja de funcionar."""
+    m = await db.get(Mesa, mesa_id)
+    if m is None or m.restaurante_id != staff.restaurante_id:
+        raise HTTPException(404, "Esa mesa no existe")
+    m.qr_token = secrets.token_urlsafe(12)
+    _auditar(db, staff, "mesa.nuevo_qr", None, {"mesa_id": str(m.id)})
+    await db.commit()
+    return {"id": str(m.id), "numero": m.numero, "qr_token": m.qr_token, "activa": m.activa}
