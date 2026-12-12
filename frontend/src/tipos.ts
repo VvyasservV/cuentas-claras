@@ -1,0 +1,48 @@
+export type Porcion = { id: string; comensal_id: string; partes: number; monto_centavos: number; pagado_centavos: number; reservado_centavos: number };
+
+export type Item = {
+  id: string;
+  platillo_id: string;
+  nombre: string;
+  precio_unitario_centavos: number;
+  cantidad: number;
+  importe_centavos: number;
+  notas: string;
+  cancelado: boolean;
+  agregado_por: string | null;
+  porciones: Porcion[];
+};
+
+export type Ronda = { id: string; numero: number; estado: "nuevo" | "preparando" | "listo" | "entregado"; enviada_en: string; items: Item[] };
+
+export type Comensal = { id: string; alias: string; color: string | null; sin_telefono: boolean };
+
+export type Sesion = {
+  id: string;
+  mesa: { id: string; numero: string };
+  estado: "por_autorizar" | "abierta" | "cuenta_pedida" | "cerrada";
+  version: number;
+  comensales: Comensal[];
+  yo: string | null;
+  carrito: Item[];
+  rondas: Ronda[];
+  cuenta: {
+    consumo_centavos: number;
+    pagado_centavos: number;
+    reservado_centavos: number;
+    saldo_centavos: number;
+    por_comensal: Record<string, { consumo_centavos: number; pagado_centavos: number; pendiente_centavos: number }>;
+  };
+  pagos: { id: string; comensal_id: string | null; metodo: string; estado: string; consumo_centavos: number; propina_centavos: number }[];
+  codigo_corto?: string;
+};
+
+export type Platillo = { id: string; nombre: string; descripcion: string; precio_centavos: number; foto_url: string | null; disponible: boolean };
+export type Categoria = { id: string; nombre: string; platillos: Platillo[] };
+
+export const ESTADO_RONDA: Record<Ronda["estado"], string> = {
+  nuevo: "Recibida en cocina",
+  preparando: "Preparando",
+  listo: "Lista para servir",
+  entregado: "Entregada",
+};

@@ -1,0 +1,132 @@
+/* Cuentas Claras · estilos base. Todos los colores salen de variables (ver tema.ts),
+   así el mismo CSS sirve para cualquier restaurante. */
+
+:root {
+  --fondo: #f4ede1;
+  --superficie: #fffbf4;
+  --superficie-2: #eadfcc;
+  --tinta: #1c1a17;
+  --tinta-suave: #6b6257;
+  --linea: #dccfbb;
+  --acento: #d9481c;
+  --acento-suave: #fbe3d6;
+  --sobre-acento: #fff6ee;
+  --exito: #2f7d4f;
+  --aviso: #b07514;
+  --peligro: #b3261e;
+  --radio-tarjeta: 18px;
+  --radio-boton: 999px;
+  --f-display: "Instrument Serif", Georgia, serif;
+  --f-texto: "Figtree", system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --sombra: 0 1px 0 color-mix(in oklab, var(--tinta) 6%, transparent), 0 8px 24px -12px color-mix(in oklab, var(--tinta) 30%, transparent);
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+* { box-sizing: border-box; }
+html, body, #root { margin: 0; min-height: 100%; }
+body {
+  background: var(--fondo);
+  color: var(--tinta);
+  font: 16px/1.45 var(--f-texto);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid color-mix(in oklab, var(--acento) 70%, transparent); outline-offset: 2px; }
+img { max-width: 100%; display: block; }
+
+.display { font-family: var(--f-display); font-weight: 400; letter-spacing: -0.01em; line-height: 1.02; margin: 0; }
+.mono { font-family: var(--f-mono); font-feature-settings: "tnum"; }
+.suave { color: var(--tinta-suave); }
+.pequeno { font-size: 13px; }
+.mayus { text-transform: uppercase; letter-spacing: 0.08em; font-size: 12px; font-weight: 600; }
+
+/* --- Botones --- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 52px; padding: 0 22px; border-radius: var(--radio-boton);
+  border: 1.5px solid transparent; font-weight: 600; font-size: 16px;
+  transition: transform 0.15s var(--ease), background 0.2s, opacity 0.2s;
+}
+.btn:active { transform: scale(0.98); }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+.btn-primario { background: var(--acento); color: var(--sobre-acento); }
+.btn-oscuro { background: var(--tinta); color: var(--fondo); }
+.btn-contorno { background: transparent; border-color: var(--tinta); color: var(--tinta); }
+.btn-fantasma { background: transparent; color: var(--tinta-suave); min-height: 40px; padding: 0 12px; }
+.btn-chico { min-height: 38px; padding: 0 14px; font-size: 14px; }
+.btn-bloque { width: 100%; }
+.btn-redondo { width: 40px; height: 40px; min-height: 40px; padding: 0; border-radius: 999px; font-size: 20px; line-height: 1; }
+
+/* --- Chips --- */
+.chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px; }
+.chips::-webkit-scrollbar { display: none; }
+.chip {
+  flex: none; border: 1.5px solid var(--linea); background: var(--superficie);
+  border-radius: 999px; padding: 8px 16px; font-size: 14px; font-weight: 600; white-space: nowrap;
+}
+.chip[aria-pressed="true"] { background: var(--tinta); border-color: var(--tinta); color: var(--fondo); }
+
+/* --- Tarjetas --- */
+.tarjeta { background: var(--superficie); border: 1px solid var(--linea); border-radius: var(--radio-tarjeta); padding: 16px; }
+.tarjeta-suave { background: var(--superficie-2); border-radius: var(--radio-tarjeta); padding: 14px 16px; }
+.fila { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pila { display: flex; flex-direction: column; gap: var(--gap, 12px); }
+
+/* --- Avatares --- */
+.avatares { display: flex; }
+.avatares > * + * { margin-left: -8px; }
+.avatar {
+  width: 32px; height: 32px; border-radius: 999px; display: grid; place-items: center;
+  font-weight: 700; font-size: 13px; color: #fff; border: 2px solid var(--fondo); flex: none;
+}
+
+/* --- Progreso de la mesa --- */
+.progreso { display: grid; gap: 8px; }
+.barra { height: 10px; border-radius: 999px; background: var(--superficie-2); overflow: hidden; display: flex; }
+.barra > i { display: block; height: 100%; background: var(--exito); transition: width 0.6s var(--ease); }
+.barra > i.reservado { background: repeating-linear-gradient(45deg, var(--aviso) 0 6px, color-mix(in oklab, var(--aviso) 60%, var(--superficie)) 6px 12px); }
+
+/* --- Campos --- */
+.campo { display: grid; gap: 6px; }
+.campo > span { font-size: 13px; font-weight: 600; color: var(--tinta-suave); }
+.entrada {
+  min-height: 50px; padding: 0 16px; border-radius: 14px; border: 1.5px solid var(--linea);
+  background: var(--superficie); outline: none; width: 100%;
+}
+.entrada:focus { border-color: var(--acento); }
+textarea.entrada { padding: 12px 16px; min-height: 80px; resize: vertical; }
+
+/* --- Avisos --- */
+.toast {
+  position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+  background: var(--tinta); color: var(--fondo); padding: 12px 18px; border-radius: 14px; font-weight: 500;
+  z-index: 60; max-width: min(92vw, 420px); box-shadow: var(--sombra); animation: subir 0.3s var(--ease);
+}
+.toast.error { background: var(--peligro); color: #fff; }
+@keyframes subir { from { opacity: 0; transform: translate(-50%, 12px); } }
+@keyframes aparecer { from { opacity: 0; transform: translateY(8px); } }
+@keyframes latido { 50% { transform: scale(1.06); } }
+
+.etiqueta { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: var(--superficie-2); }
+.etiqueta.exito { background: color-mix(in oklab, var(--exito) 16%, var(--superficie)); color: var(--exito); }
+.etiqueta.aviso { background: color-mix(in oklab, var(--aviso) 18%, var(--superficie)); color: var(--aviso); }
+.etiqueta.acento { background: var(--acento-suave); color: var(--acento); }
+.punto { width: 8px; height: 8px; border-radius: 99px; background: currentColor; }
+
+/* --- Hoja inferior --- */
+.velo { position: fixed; inset: 0; background: color-mix(in oklab, var(--tinta) 45%, transparent); z-index: 40; animation: aparecer 0.2s; }
+.hoja {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; background: var(--fondo);
+  border-radius: 24px 24px 0 0; padding: 12px 20px calc(20px + env(safe-area-inset-bottom));
+  max-height: 88vh; overflow: auto; animation: hoja 0.32s var(--ease);
+  max-width: 560px; margin: 0 auto;
+}
+.hoja::before { content: ""; display: block; width: 40px; height: 4px; border-radius: 9px; background: var(--linea); margin: 0 auto 14px; }
+@keyframes hoja { from { transform: translateY(100%); } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
