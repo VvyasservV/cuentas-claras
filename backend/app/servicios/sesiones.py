@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import seguridad
 from app.modelos import Auditoria, Comensal, Mesa, Restaurante, SesionMesa, UsuarioStaff
-from app.servicios import tiempo_real
+from app.servicios import consumo, tiempo_real
 
 COLORES = ("#E4572E", "#17BEBB", "#FFC914", "#76B041", "#9C6ADE", "#F28AB2", "#2E86AB", "#C97B4A")
 ACTIVAS = ("por_autorizar", "abierta", "cuenta_pedida")
@@ -80,7 +80,7 @@ async def bloquear_sesion(db: AsyncSession, sesion_id: uuid.UUID, restaurante_id
     return sesion
 
 
-def _auditar(db: AsyncSession, sesion: SesionMesa, actor: Actor, accion: str, antes=None, despues=None) -> None:
+def auditar(db: AsyncSession, sesion: SesionMesa, actor: Actor, accion: str, antes=None, despues=None) -> None:
     db.add(
         Auditoria(
             restaurante_id=sesion.restaurante_id,
@@ -106,13 +106,14 @@ async def snapshot(db: AsyncSession, sesion: SesionMesa, para_staff: bool = Fals
             {"id": str(c.id), "alias": c.alias, "color": c.color, "sin_telefono": c.sin_telefono} for c in comensales
         ],
         "yo": str(yo) if yo else None,
+        **await consumo.detalle(db, sesion.id),
     }
     if para_staff:
         datos["codigo_corto"] = sesion.codigo_corto
     return datos
 
 
-async def _cambio(db: AsyncSession, sesion: SesionMesa, tipo_piso: str = "sesion.actualizada") -> None:
+async def cambio(db: AsyncSession, sesion: SesionMesa, tipo_piso: str = "sesion.actualizada") -> None:
     """Sube la versión y avisa a la mesa (snapshot sin datos de staff) y al piso."""
     sesion.version += 1
     await db.flush()
@@ -139,7 +140,7 @@ async def _nueva_sesion(db: AsyncSession, mesa: Mesa, estado: str, actor: Actor)
     )
     db.add(sesion)
     await db.flush()
-    _auditar(db, sesion, actor, "abrir_mesa", despues={"estado": estado})
+    auditar(db, sesion, actor, "abrir_mesa", despues={"estado": estado})
     return sesion
 
 
@@ -174,7 +175,7 @@ async def unirse(db: AsyncSession, qr_token: str, alias: str, codigo: str | None
         raise ErrorSesion("El código de la mesa no coincide; pídeselo a tu mesero", 403)
 
     comensal, token = await _agregar_comensal(db, sesion, alias, sin_telefono=False)
-    await _cambio(db, sesion, "sesion.abierta" if sesion.version == 0 else "sesion.actualizada")
+    await cambio(db, sesion, "sesion.abierta" if sesion.version == 0 else "sesion.actualizada")
     await db.commit()
     return sesion, comensal, token
 
@@ -193,12 +194,12 @@ async def abrir_por_mesero(db: AsyncSession, staff: UsuarioStaff, mesa_id: uuid.
     sesion = await sesion_activa(db, mesa.id, bloquear=True)
     if sesion is None:
         sesion = await _nueva_sesion(db, mesa, "abierta", actor)
-        await _cambio(db, sesion, "sesion.abierta")
+        await cambio(db, sesion, "sesion.abierta")
     elif sesion.estado == "por_autorizar":
         sesion.estado = "abierta"
         sesion.abierta_por_staff = staff.id
-        _auditar(db, sesion, actor, "autorizar_mesa", {"estado": "por_autorizar"}, {"estado": "abierta"})
-        await _cambio(db, sesion)
+        auditar(db, sesion, actor, "autorizar_mesa", {"estado": "por_autorizar"}, {"estado": "abierta"})
+        await cambio(db, sesion)
     else:
         raise ErrorSesion("La mesa ya está abierta")
     await db.commit()
@@ -210,7 +211,7 @@ async def comensal_sin_telefono(db: AsyncSession, staff: UsuarioStaff, sesion_id
     if sesion.estado == "cerrada":
         raise ErrorSesion("La mesa ya está cerrada")
     comensal, _ = await _agregar_comensal(db, sesion, alias, sin_telefono=True, staff_id=staff.id)
-    await _cambio(db, sesion)
+    await cambio(db, sesion)
     await db.commit()
     return comensal
 
@@ -228,8 +229,8 @@ async def mover(db: AsyncSession, staff: UsuarioStaff, sesion_id: uuid.UUID, mes
         raise ErrorSesion("La mesa destino está ocupada")
     antes = {"mesa_id": str(sesion.mesa_id)}
     sesion.mesa_id = destino.id
-    _auditar(db, sesion, Actor("staff", staff.id), "mover_mesa", antes, {"mesa_id": str(destino.id)})
-    await _cambio(db, sesion)
+    auditar(db, sesion, Actor("staff", staff.id), "mover_mesa", antes, {"mesa_id": str(destino.id)})
+    await cambio(db, sesion)
     await db.commit()
     return sesion
 
@@ -239,16 +240,17 @@ async def pedir_cuenta(db: AsyncSession, sesion_id: uuid.UUID) -> SesionMesa:
     if sesion.estado != "abierta":
         raise ErrorSesion("Solo se puede pedir la cuenta de una mesa abierta")
     sesion.estado = "cuenta_pedida"
-    await _cambio(db, sesion)
+    await cambio(db, sesion)
     await db.commit()
     return sesion
 
 
-async def cerrar(db: AsyncSession, staff: UsuarioStaff, sesion_id: uuid.UUID, saldo_pendiente: int, motivo: str | None) -> SesionMesa:
+async def cerrar(db: AsyncSession, staff: UsuarioStaff, sesion_id: uuid.UUID, motivo: str | None) -> SesionMesa:
     """El mesero confirma el cierre. Con saldo pendiente exige motivo y queda en auditoría."""
     sesion = await bloquear_sesion(db, sesion_id, staff.restaurante_id)
     if sesion.estado == "cerrada":
         raise ErrorSesion("La mesa ya está cerrada")
+    saldo_pendiente = await consumo.saldo_pendiente(db, sesion.id)  # bajo el candado de la sesión
     motivo = (motivo or "").strip() or None
     if saldo_pendiente > 0 and not motivo:
         raise ErrorSesion("La mesa tiene saldo pendiente; escribe el motivo para cerrarla", 422)
@@ -257,7 +259,7 @@ async def cerrar(db: AsyncSession, staff: UsuarioStaff, sesion_id: uuid.UUID, sa
     sesion.cerrada_por_staff = staff.id
     sesion.cerrada_en = datetime.now(timezone.utc)
     sesion.motivo_cierre = motivo
-    _auditar(db, sesion, Actor("staff", staff.id), "cerrar_mesa", antes, {"estado": "cerrada", "motivo": motivo})
-    await _cambio(db, sesion, "sesion.cerrada")
+    auditar(db, sesion, Actor("staff", staff.id), "cerrar_mesa", antes, {"estado": "cerrada", "motivo": motivo})
+    await cambio(db, sesion, "sesion.cerrada")
     await db.commit()
     return sesion
