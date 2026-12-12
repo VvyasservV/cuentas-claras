@@ -163,7 +163,8 @@ async def test_mesero_pide_por_comensal_sin_telefono(app, datos, menu, mesero):
         await unir(ana, datos, "Ana")
         assert (await ana.post(f"/api/sesiones/{s['id']}/rondas")).status_code == 403  # aquí manda el mesero
     snap = (await mesero.post(f"/api/mesero/sesiones/{s['id']}/rondas")).json()
-    assert snap["rondas"][0]["numero"] == 1 and snap["cuenta"]["por_comensal"] == {c["id"]: 24000}
+    assert snap["rondas"][0]["numero"] == 1
+    assert snap["cuenta"]["por_comensal"][c["id"]]["consumo_centavos"] == 24000
 
 
 async def test_pedir_algo_mas_reabre_la_cuenta(app, datos, menu):

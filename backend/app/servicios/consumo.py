@@ -7,18 +7,42 @@ from __future__ import annotations
 
 import uuid
 from collections import defaultdict
+from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modelos import Item, Porcion, Ronda
+from app.modelos import AplicacionPago, Item, Pago, Porcion, Ronda
 from app.servicios import reparto
 
 
+def _vigente():
+    """Pagos que cuentan: los pagados y los pendientes que no han expirado (reservas)."""
+    return or_(Pago.estado == "pagado", and_(Pago.estado == "pendiente", Pago.expira_en > datetime.now(timezone.utc)))
+
+
+async def aplicado_y_reservado(db: AsyncSession, porcion_ids: list[uuid.UUID], excluir_pago: uuid.UUID | None = None) -> dict[uuid.UUID, tuple[int, int]]:
+    """(aplicado, reservado) por porción."""
+    if not porcion_ids:
+        return {}
+    q = (
+        select(AplicacionPago.porcion_id, Pago.estado, func.sum(AplicacionPago.monto_centavos))
+        .join(Pago, Pago.id == AplicacionPago.pago_id)
+        .where(AplicacionPago.porcion_id.in_(porcion_ids), _vigente())
+        .group_by(AplicacionPago.porcion_id, Pago.estado)
+    )
+    if excluir_pago is not None:
+        q = q.where(Pago.id != excluir_pago)
+    resultado: dict[uuid.UUID, list[int]] = defaultdict(lambda: [0, 0])
+    for porcion_id, estado, total in await db.execute(q):
+        resultado[porcion_id][0 if estado == "pagado" else 1] += int(total)
+    return {k: (v[0], v[1]) for k, v in resultado.items()}
+
+
 async def comprometido_por_porcion(db: AsyncSession, porcion_ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
-    """Aplicado + reservado por porción. Sin pagos todavía (fase 4) siempre es 0."""
-    return {}
+    """Aplicado + reservado por porción."""
+    return {k: a + r for k, (a, r) in (await aplicado_y_reservado(db, porcion_ids)).items()}
 
 
 async def items_de_sesion(db: AsyncSession, sesion_id: uuid.UUID) -> tuple[list[Item], dict[uuid.UUID, list[Porcion]]]:
@@ -35,7 +59,7 @@ def importe_item(item: Item) -> int:
     return reparto.importe(item.precio_unitario_centavos, item.cantidad, item.cancelado)
 
 
-def _item_json(item: Item, porciones: list[Porcion]) -> dict[str, Any]:
+def _item_json(item: Item, porciones: list[Porcion], pagos: dict[uuid.UUID, tuple[int, int]]) -> dict[str, Any]:
     return {
         "id": str(item.id),
         "platillo_id": str(item.platillo_id),
@@ -46,34 +70,77 @@ def _item_json(item: Item, porciones: list[Porcion]) -> dict[str, Any]:
         "notas": item.notas,
         "cancelado": item.cancelado,
         "agregado_por": str(item.agregado_por_comensal) if item.agregado_por_comensal else None,
-        "porciones": [{"comensal_id": str(p.comensal_id), "partes": p.partes, "monto_centavos": p.monto_centavos} for p in porciones],
+        "porciones": [
+            {
+                "id": str(p.id),
+                "comensal_id": str(p.comensal_id),
+                "partes": p.partes,
+                "monto_centavos": p.monto_centavos,
+                "pagado_centavos": pagos.get(p.id, (0, 0))[0],
+                "reservado_centavos": pagos.get(p.id, (0, 0))[1],
+            }
+            for p in porciones
+        ],
     }
 
 
 async def detalle(db: AsyncSession, sesion_id: uuid.UUID) -> dict[str, Any]:
     items, porciones = await items_de_sesion(db, sesion_id)
+    pagos = await aplicado_y_reservado(db, [p.id for ps in porciones.values() for p in ps])
     rondas = list(await db.scalars(select(Ronda).where(Ronda.sesion_id == sesion_id).order_by(Ronda.numero)))
     por_ronda: dict[uuid.UUID, list[dict]] = defaultdict(list)
     carrito = []
-    consumo = 0
-    por_comensal: dict[str, int] = defaultdict(int)
+    consumo = pagado = reservado = 0
+    por_comensal: dict[str, dict[str, int]] = defaultdict(lambda: {"consumo_centavos": 0, "pagado_centavos": 0, "pendiente_centavos": 0})
     for item in items:
-        j = _item_json(item, porciones[item.id])
+        j = _item_json(item, porciones[item.id], pagos)
         if item.ronda_id is None:
             carrito.append(j)
             continue
         por_ronda[item.ronda_id].append(j)
         consumo += j["importe_centavos"]
         for p in porciones[item.id]:
-            por_comensal[str(p.comensal_id)] += p.monto_centavos
+            a, r = pagos.get(p.id, (0, 0))
+            fila = por_comensal[str(p.comensal_id)]
+            fila["consumo_centavos"] += p.monto_centavos
+            fila["pagado_centavos"] += a
+            fila["pendiente_centavos"] += p.monto_centavos - a
+            pagado += a
+            reservado += r
     return {
         "carrito": carrito,
         "rondas": [
             {"id": str(r.id), "numero": r.numero, "estado": r.estado, "enviada_en": r.enviada_en.isoformat(), "items": por_ronda[r.id]}
             for r in rondas
         ],
-        "cuenta": {"consumo_centavos": consumo, "por_comensal": dict(por_comensal), "pagado_centavos": 0, "saldo_centavos": consumo},
+        "cuenta": {
+            "consumo_centavos": consumo,
+            "pagado_centavos": pagado,
+            "reservado_centavos": reservado,
+            "saldo_centavos": consumo - pagado,
+            "por_comensal": dict(por_comensal),
+        },
+        "pagos": await pagos_de_sesion(db, sesion_id),
     }
+
+
+async def pagos_de_sesion(db: AsyncSession, sesion_id: uuid.UUID) -> list[dict[str, Any]]:
+    """Quién ya pagó, sin datos bancarios."""
+    filas = await db.scalars(
+        select(Pago).where(Pago.sesion_id == sesion_id, Pago.estado.in_(("pendiente", "pagado"))).order_by(Pago.creado_en)
+    )
+    ahora = datetime.now(timezone.utc)
+    return [
+        {
+            "id": str(p.id),
+            "comensal_id": str(p.comensal_id) if p.comensal_id else None,
+            "metodo": p.metodo,
+            "estado": "expirado" if p.estado == "pendiente" and p.expira_en and p.expira_en <= ahora else p.estado,
+            "consumo_centavos": p.consumo_centavos,
+            "propina_centavos": p.propina_centavos,
+        }
+        for p in filas
+    ]
 
 
 async def saldo_pendiente(db: AsyncSession, sesion_id: uuid.UUID) -> int:

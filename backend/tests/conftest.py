@@ -12,12 +12,20 @@ from app.modelos import Mesa, Restaurante, UsuarioStaff
 from app.seguridad import hash_password
 
 URL = os.environ.get("TEST_DATABASE_URL", "postgresql://postgres@localhost:5433/cuentas_test")
-TABLAS = "auditoria, evento, porcion, item, ronda, comensal, sesion_mesa, platillo, categoria, mesa, usuario_staff, restaurante"
+TABLAS = "webhook_recibido, aplicacion_pago, pago, auditoria, evento, porcion, item, ronda, comensal, sesion_mesa, platillo, categoria, mesa, usuario_staff, restaurante"
 
 
 @pytest.fixture
 def cfg():
-    return config.Config(database_url=config._url_async(URL), secret_key="x" * 40, cookies_seguras=False)
+    from cryptography.fernet import Fernet
+
+    return config.Config(
+        database_url=config._url_async(URL),
+        secret_key="x" * 40,
+        cookies_seguras=False,
+        fernet_key=Fernet.generate_key().decode(),
+        pey_modo="simulado",
+    )
 
 
 @pytest_asyncio.fixture
