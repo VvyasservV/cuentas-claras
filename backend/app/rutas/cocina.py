@@ -38,6 +38,19 @@ async def mover(ronda_id: uuid.UUID, datos: Estado, staff: UsuarioStaff = Depend
     return await pedidos.tarjeta_cocina(db, ronda)
 
 
+@router.get("/platillos")
+async def platillos(staff: UsuarioStaff = Depends(cocina), db: AsyncSession = Depends(sesion_db)):
+    """Lista corta para marcar agotados desde la cocina."""
+    from sqlalchemy import select
+
+    from app.modelos import Platillo
+
+    filas = await db.scalars(
+        select(Platillo).where(Platillo.restaurante_id == staff.restaurante_id, Platillo.archivado.is_(False)).order_by(Platillo.nombre)
+    )
+    return [{"id": str(p.id), "nombre": p.nombre, "disponible": p.disponible} for p in filas]
+
+
 @router.patch("/platillos/{platillo_id}/disponible")
 async def disponible(platillo_id: uuid.UUID, datos: Disponible, staff: UsuarioStaff = Depends(cocina), db: AsyncSession = Depends(sesion_db)):
     p = await pedidos.disponibilidad(db, staff, platillo_id, datos.disponible)
