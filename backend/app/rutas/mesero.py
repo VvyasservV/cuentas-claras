@@ -121,6 +121,12 @@ async def cerrar(sesion_id: uuid.UUID, datos: Cerrar, staff: UsuarioStaff = Depe
     return await sesiones.snapshot(db, sesion, para_staff=True)
 
 
+@router.post("/sesiones/{sesion_id}/reabrir")
+async def reabrir(sesion_id: uuid.UUID, datos: Cancelar, staff: UsuarioStaff = Depends(mesero), db: AsyncSession = Depends(sesion_db)):
+    sesion = await sesiones.reabrir(db, staff, sesion_id, datos.motivo)
+    return await sesiones.snapshot(db, sesion, para_staff=True)
+
+
 async def _snapshot(db: AsyncSession, sesion_id: uuid.UUID) -> dict:
     sesion = await db.get(SesionMesa, sesion_id)
     await db.refresh(sesion)

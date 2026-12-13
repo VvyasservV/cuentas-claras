@@ -327,3 +327,24 @@ async def resolver_revision(pago_id: uuid.UUID, datos: ResolverRevision, request
 async def ajuste_revisado(sesion_id: uuid.UUID, datos: Resolucion, staff: UsuarioStaff = Depends(dueno), db: AsyncSession = Depends(sesion_db)):
     sesion = await conciliacion.ajuste_revisado(db, staff.id, staff.restaurante_id, sesion_id, datos.motivo)
     return {"id": str(sesion.id), "requiere_ajuste": sesion.requiere_ajuste}
+
+
+class Devolucion(Resolucion):
+    comensal_id: uuid.UUID
+    monto_centavos: int = Field(gt=0)
+    referencia: str = Field(min_length=1, max_length=80)  # folio del SPEI o recibo de efectivo
+
+
+@router.post("/sesiones/{sesion_id}/devoluciones", status_code=201)
+async def devolver(sesion_id: uuid.UUID, datos: Devolucion, staff: UsuarioStaff = Depends(dueno), db: AsyncSession = Depends(sesion_db)):
+    """Solo el dueño devuelve dinero (decisión del 12 dic)."""
+    mov = await pagos.devolver(db, staff.id, staff.restaurante_id, sesion_id, datos.comensal_id, datos.monto_centavos, datos.referencia, datos.motivo)
+    await db.commit()
+    return {"id": str(mov.id), "saldo_a_favor": await pagos.saldo_a_favor(db, sesion_id, datos.comensal_id)}
+
+
+@router.post("/sesiones/{sesion_id}/conservar-credito")
+async def conservar_credito(sesion_id: uuid.UUID, datos: Resolucion, staff: UsuarioStaff = Depends(dueno), db: AsyncSession = Depends(sesion_db)):
+    saldos = await pagos.conservar_credito(db, staff.id, staff.restaurante_id, sesion_id, datos.motivo)
+    await db.commit()
+    return {"saldo_a_favor": saldos, "autorizado": True}
