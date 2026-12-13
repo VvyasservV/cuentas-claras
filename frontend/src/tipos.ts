@@ -32,6 +32,7 @@ export type Sesion = {
     reservado_centavos: number;
     saldo_centavos: number;
     por_comensal: Record<string, { consumo_centavos: number; pagado_centavos: number; pendiente_centavos: number }>;
+    saldo_a_favor: Record<string, number>;
   };
   pagos: { id: string; pagador_id: string | null; beneficiario_id: string | null; metodo: string; estado: string; monto_consumo_centavos: number; propina_centavos: number }[];
   codigo_corto?: string;
@@ -45,4 +46,20 @@ export const ESTADO_RONDA: Record<Ronda["estado"], string> = {
   preparando: "Preparando",
   listo: "Lista para servir",
   entregado: "Entregada",
+};
+
+/** Un pago como lo regresa el servidor (resumen). El QR solo viene para quien paga. */
+export type PagoResumen = {
+  id: string;
+  folio: number;
+  estado: "creando_cobro" | "pendiente" | "pagado" | "expirado" | "cancelado" | "fallido" | "en_revision";
+  metodo: string;
+  monto_consumo_centavos: number;
+  propina_centavos: number;
+  total_centavos: number;
+  sobrante_centavos: number;
+  expira_en: string | null;
+  motivo: string | null;
+  qr_string?: string | null;
+  qr_image?: string | null;
 };
