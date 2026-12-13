@@ -51,6 +51,9 @@ class PeyQueFalla:
     async def transacciones_qr(self, idc):
         raise self.error
 
+    async def transaccion(self, transaction_id):
+        raise self.error
+
 
 def usar_pey(m, cliente_pey):
     original = m["app"].state.pey_de
