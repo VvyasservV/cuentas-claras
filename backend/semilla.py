@@ -1,12 +1,15 @@
 """Datos de demo: un restaurante, su personal, 6 mesas y un menú.
 
 Uso: DATABASE_URL=... python semilla.py
-Las contraseñas se generan al azar y se imprimen una sola vez; no se guardan en el repo.
+Las contraseñas salen de DEMO_CLAVE_DUENO / DEMO_CLAVE_MESERO / DEMO_CLAVE_COCINA
+(así el jurado tiene accesos fijos en Render); si no están, se generan al azar y se
+imprimen una sola vez. Nunca se guardan en el repo.
 """
 
 from __future__ import annotations
 
 import asyncio
+import os
 import secrets
 
 from sqlalchemy import select
@@ -36,7 +39,8 @@ MENU = {
 
 
 async def main() -> None:
-    db.iniciar(config.cargar().database_url)
+    cfg = config.cargar()
+    db.iniciar(cfg.database_url, cfg.db_schema)
     async with db.fabrica()() as s:
         if await s.scalar(select(Restaurante).where(Restaurante.slug == "demo")):
             print("Ya hay datos de demo; no hago nada.")
@@ -46,7 +50,7 @@ async def main() -> None:
         await s.flush()
         claves = {}
         for rol in ("dueno", "mesero", "cocina"):
-            clave = secrets.token_urlsafe(9)
+            clave = os.environ.get(f"DEMO_CLAVE_{rol.upper()}") or secrets.token_urlsafe(9)
             claves[rol] = clave
             s.add(UsuarioStaff(restaurante_id=r.id, email=f"{rol}@demo.local", nombre=rol.capitalize(), password_hash=hash_password(clave), rol=rol))
         for n in range(1, 7):
@@ -60,7 +64,8 @@ async def main() -> None:
         await s.commit()
         print("Listo. Accesos (guárdalos, no se vuelven a mostrar):")
         for rol, clave in claves.items():
-            print(f"  {rol}@demo.local  {clave}")
+            fija = bool(os.environ.get(f"DEMO_CLAVE_{rol.upper()}"))
+            print(f"  {rol}@demo.local  {'(la de DEMO_CLAVE_' + rol.upper() + ')' if fija else clave}")
     await db.cerrar()
 
 
