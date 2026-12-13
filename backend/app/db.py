@@ -14,9 +14,11 @@ _engine: AsyncEngine | None = None
 _fabrica: async_sessionmaker[AsyncSession] | None = None
 
 
-def iniciar(url: str) -> None:
+def iniciar(url: str, esquema: str = "") -> None:
     global _engine, _fabrica
-    _engine = create_async_engine(url, pool_pre_ping=True)
+    # Con DB_SCHEMA la app vive en su propio esquema (p. ej. si comparte instancia de Postgres).
+    extra = {"connect_args": {"server_settings": {"search_path": esquema}}} if esquema else {}
+    _engine = create_async_engine(url, pool_pre_ping=True, **extra)
     _fabrica = async_sessionmaker(_engine, expire_on_commit=False)
 
 
