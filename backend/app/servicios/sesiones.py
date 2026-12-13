@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import func, select
@@ -254,12 +254,46 @@ async def cerrar(db: AsyncSession, staff: UsuarioStaff, sesion_id: uuid.UUID, mo
     motivo = (motivo or "").strip() or None
     if saldo_pendiente > 0 and not motivo:
         raise ErrorSesion("La mesa tiene saldo pendiente; escribe el motivo para cerrarla", 422)
+    saldos = await consumo.saldos_a_favor(db, sesion.id)
+    if any(v > 0 for v in saldos.values()):
+        conservado = await db.scalar(
+            select(Auditoria.id).where(Auditoria.sesion_id == sesion.id, Auditoria.accion == "credito.conservado").limit(1)
+        )
+        if conservado is None:
+            raise ErrorSesion("Hay saldo a favor: el dueño tiene que devolverlo o autorizar que se conserve como crédito")
     antes = {"estado": sesion.estado, "saldo_pendiente": saldo_pendiente}
     sesion.estado = "cerrada"
     sesion.cerrada_por_staff = staff.id
     sesion.cerrada_en = datetime.now(timezone.utc)
     sesion.motivo_cierre = motivo
-    auditar(db, sesion, Actor("staff", staff.id), "cerrar_mesa", antes, {"estado": "cerrada", "motivo": motivo})
+    auditar(db, sesion, Actor("staff", staff.id), "cerrar_mesa", antes, {"estado": "cerrada", "motivo": motivo, "saldo_a_favor": saldos})
     await cambio(db, sesion, "sesion.cerrada")
+    await db.commit()
+    return sesion
+
+
+REABRIR_MAX = timedelta(minutes=30)
+
+
+async def reabrir(db: AsyncSession, staff: UsuarioStaff, sesion_id: uuid.UUID, motivo: str) -> SesionMesa:
+    """Mesero o dueño, con motivo, dentro de 30 min y solo si la mesa no tiene otra sesión activa."""
+    motivo = (motivo or "").strip()
+    if not motivo:
+        raise ErrorSesion("Escribe por qué se reabre la mesa", 422)
+    sesion = await bloquear_sesion(db, sesion_id, staff.restaurante_id)
+    if sesion.estado != "cerrada":
+        raise ErrorSesion("La mesa no está cerrada")
+    if sesion.cerrada_en is None or datetime.now(timezone.utc) - sesion.cerrada_en > REABRIR_MAX:
+        raise ErrorSesion("Solo se puede reabrir dentro de los 30 minutos después de cerrar")
+    await _bloquear_mesa(db, sesion.mesa_id)
+    if await sesion_activa(db, sesion.mesa_id) is not None:
+        raise ErrorSesion("La mesa ya tiene otra cuenta abierta")
+    antes = {"estado": "cerrada", "cerrada_en": sesion.cerrada_en.isoformat(), "motivo_cierre": sesion.motivo_cierre}
+    sesion.estado = "abierta"
+    sesion.cerrada_en = None
+    sesion.cerrada_por_staff = None
+    sesion.motivo_cierre = None
+    auditar(db, sesion, Actor("staff", staff.id), "reabrir_mesa", antes, {"motivo": motivo})
+    await cambio(db, sesion, "sesion.reabierta")
     await db.commit()
     return sesion
