@@ -3,8 +3,10 @@ from __future__ import annotations
 import asyncio
 from contextlib import asynccontextmanager, suppress
 
-from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import text
 
 from app import config as cfg_mod, db
@@ -20,7 +22,7 @@ def crear_app(config: cfg_mod.Config | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def vida(app: FastAPI):
-        db.iniciar(config.database_url)
+        db.iniciar(config.database_url, config.db_schema)
         barrido = asyncio.create_task(conciliacion.ciclo_barrido(db.fabrica, app.state.pey_de, config.barrido_s)) if config.barrido_s > 0 else None
         yield
         if barrido:
@@ -49,4 +51,24 @@ def crear_app(config: cfg_mod.Config | None = None) -> FastAPI:
     app.include_router(cocina.router)
     app.include_router(panel.router)
     app.include_router(webhooks.router)
+    _servir_frontend(app, config.frontend_dir)
     return app
+
+
+def _servir_frontend(app: FastAPI, carpeta: str) -> None:
+    """En producción el mismo contenedor sirve el frontend ya compilado (un solo servicio)."""
+    raiz = Path(carpeta).resolve() if carpeta else None
+    if not raiz or not (raiz / "index.html").is_file():
+        return
+    indice = raiz / "index.html"
+
+    @app.get("/{ruta:path}", include_in_schema=False)
+    async def spa(ruta: str):
+        if ruta.startswith("api/"):
+            raise HTTPException(404)
+        archivo = (raiz / ruta).resolve()
+        if ruta and archivo.is_file() and archivo.is_relative_to(raiz):
+            cache = "public, max-age=31536000, immutable" if ruta.startswith("assets/") else "no-cache"
+            return FileResponse(archivo, headers={"Cache-Control": cache})
+        # Rutas del frontend (/mesa/..., /negocio/...) las resuelve React.
+        return FileResponse(indice, headers={"Cache-Control": "no-cache"})
