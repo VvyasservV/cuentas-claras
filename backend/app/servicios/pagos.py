@@ -308,7 +308,9 @@ async def revisar_invariantes(db: AsyncSession, sesion_id: uuid.UUID) -> list[st
     errores: list[str] = []
     filas = list(
         await db.execute(
-            select(Porcion.id, Porcion.monto_centavos).join(Item, Item.id == Porcion.item_id).where(Item.sesion_id == sesion_id)
+            select(Porcion.id, Porcion.monto_centavos)
+            .join(Item, Item.id == Porcion.item_id)
+            .where(Item.sesion_id == sesion_id, Item.cancelado.is_(False))
         )
     )
     comprometido = await consumo.aplicado_y_reservado(db, [f.id for f in filas])
@@ -346,3 +348,47 @@ def resumen(pago: Pago, con_qr: bool = False) -> dict[str, Any]:
         datos["qr_string"] = pago.qr_string
         datos["qr_image"] = pago.qr_image
     return datos
+
+
+async def devolver(
+    db: AsyncSession, staff_id: uuid.UUID, restaurante_id: uuid.UUID, sesion_id: uuid.UUID,
+    comensal_id: uuid.UUID, monto: int, referencia: str, motivo: str,
+) -> MovimientoSaldo:
+    """Devolución de saldo a favor. Solo el dueño (lo revisa la ruta). Referencia única por restaurante."""
+    sesion = await bloquear_sesion(db, sesion_id, restaurante_id)
+    referencia, motivo = referencia.strip(), motivo.strip()
+    if monto <= 0 or not referencia or not motivo:
+        raise ErrorPago("La devolución necesita monto, referencia y motivo", 422)
+    previa = await db.scalar(
+        select(MovimientoSaldo).where(
+            MovimientoSaldo.restaurante_id == restaurante_id, MovimientoSaldo.tipo == "devolucion", MovimientoSaldo.referencia == referencia
+        )
+    )
+    if previa is not None:
+        if previa.sesion_id == sesion.id and previa.comensal_id == comensal_id and previa.monto_centavos == -monto:
+            return previa  # el mismo envío repetido
+        raise ErrorPago("Esa referencia ya se usó en otra devolución", 422)
+    disponible = await saldo_a_favor(db, sesion.id, comensal_id)
+    if monto > disponible:
+        raise ErrorPago(f"Solo hay {disponible} de saldo a favor para devolver")
+    mov = MovimientoSaldo(
+        restaurante_id=restaurante_id, sesion_id=sesion.id, comensal_id=comensal_id, tipo="devolucion",
+        monto_centavos=-monto, referencia=referencia, motivo=motivo, staff_id=staff_id,
+    )
+    db.add(mov)
+    await db.flush()
+    auditar(db, sesion, Actor("staff", staff_id), "saldo.devolucion", despues={"comensal_id": str(comensal_id), "monto": monto, "referencia": referencia})
+    return mov
+
+
+async def conservar_credito(db: AsyncSession, staff_id: uuid.UUID, restaurante_id: uuid.UUID, sesion_id: uuid.UUID, motivo: str) -> dict[str, int]:
+    """El dueño autoriza que el saldo a favor se quede como crédito; con esto la mesa ya se puede cerrar."""
+    sesion = await bloquear_sesion(db, sesion_id, restaurante_id)
+    motivo = motivo.strip()
+    if not motivo:
+        raise ErrorPago("Escribe el motivo para conservar el crédito", 422)
+    saldos = await consumo.saldos_a_favor(db, sesion.id)
+    if not any(v > 0 for v in saldos.values()):
+        raise ErrorPago("Esta mesa no tiene saldo a favor")
+    auditar(db, sesion, Actor("staff", staff_id), "credito.conservado", despues={"saldos": saldos, "motivo": motivo})
+    return saldos
