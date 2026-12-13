@@ -121,3 +121,14 @@ async def test_no_se_reabre_tarde_ni_si_la_mesa_ya_tiene_otra_cuenta(app, datos,
         await s.commit()
     r = await mesero.post(url, json={"motivo": "error"})
     assert r.status_code == 409 and "30 minutos" in r.json()["detail"]
+
+
+async def test_bandeja_muestra_saldos_y_pey_no_regresa_llaves(mesa, mesero, dueno):  # noqa: F811
+    await efectivo(mesero, mesa, "ana")
+    pizza = await item_de(mesa, "pizza")
+    await mesero.post(f"/api/mesero/items/{pizza['id']}/cancelar", json={"motivo": "fría"})
+    saldos = (await dueno.get("/api/panel/bandeja")).json()["saldos_a_favor"]
+    assert [(x["alias"], x["monto_centavos"]) for x in saldos] == [("Ana", 24000)]
+    r = await dueno.put("/api/panel/pey", json={"api_key": "sk_live_secreta_123", "vigencia_qr_s": 900})
+    estado = (await dueno.get("/api/panel/pey")).json()
+    assert estado["conectado"] and estado["vigencia_qr_s"] == 900 and "sk_live" not in r.text + str(estado)

@@ -14,11 +14,11 @@ from datetime import datetime, timezone
 from typing import Any
 
 import httpx
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.modelos import IncidenciaCobro, MovimientoSaldo, Pago, Restaurante, SesionMesa, WebhookRecibido
+from app.modelos import Comensal, IncidenciaCobro, Mesa, MovimientoSaldo, Pago, Restaurante, SesionMesa, WebhookRecibido
 from app.servicios import pagos, sesiones
 from app.servicios.cobros import FabricaPey, _avisar, _cerrar
 from app.servicios.consumo import MARGEN_CREANDO
@@ -236,7 +236,21 @@ async def bandeja(db: AsyncSession, restaurante_id: uuid.UUID) -> dict[str, list
     ajustes = await db.scalars(
         select(SesionMesa).where(SesionMesa.restaurante_id == restaurante_id, SesionMesa.requiere_ajuste.is_(True)).order_by(SesionMesa.cerrada_en)
     )
+    saldos = await db.execute(
+        select(MovimientoSaldo.sesion_id, MovimientoSaldo.comensal_id, Comensal.alias, Mesa.numero, SesionMesa.estado,
+               func.sum(MovimientoSaldo.monto_centavos))
+        .join(Comensal, Comensal.id == MovimientoSaldo.comensal_id)
+        .join(SesionMesa, SesionMesa.id == MovimientoSaldo.sesion_id)
+        .join(Mesa, Mesa.id == SesionMesa.mesa_id)
+        .where(MovimientoSaldo.restaurante_id == restaurante_id)
+        .group_by(MovimientoSaldo.sesion_id, MovimientoSaldo.comensal_id, Comensal.alias, Mesa.numero, SesionMesa.estado)
+        .having(func.sum(MovimientoSaldo.monto_centavos) > 0)
+    )
     return {
+        "saldos_a_favor": [
+            {"sesion_id": str(sid), "comensal_id": str(cid), "alias": alias, "mesa": numero, "sesion_estado": estado, "monto_centavos": int(total)}
+            for sid, cid, alias, numero, estado, total in saldos
+        ],
         "pagos_en_revision": [{**pagos.resumen(p), "sesion_id": str(p.sesion_id), "transaccion_id": p.pey_transaccion_id} for p in revision],
         "incidencias": [
             {

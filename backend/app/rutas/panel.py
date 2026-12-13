@@ -268,6 +268,20 @@ class ConexionPey(BaseModel):
     vigencia_qr_s: int | None = Field(default=None, ge=360, le=3600)
 
 
+def _estado_pey(r: Restaurante) -> dict:
+    return {
+        "conectado": bool(r.pey_api_key_cifrada),
+        "webhook": bool(r.pey_webhook_secret_cifrado),
+        "webhook_url": f"/api/webhooks/pey/{r.id}",
+        "vigencia_qr_s": r.vigencia_qr_s,
+    }
+
+
+@router.get("/pey")
+async def ver_pey(staff: UsuarioStaff = Depends(dueno), db: AsyncSession = Depends(sesion_db)):
+    return _estado_pey(await _restaurante(db, staff))
+
+
 @router.put("/pey")
 async def conectar_pey(datos: ConexionPey, request: Request, staff: UsuarioStaff = Depends(dueno), db: AsyncSession = Depends(sesion_db)):
     r = await _restaurante(db, staff, bloquear=True)
@@ -281,12 +295,7 @@ async def conectar_pey(datos: ConexionPey, request: Request, staff: UsuarioStaff
     # En auditoría solo queda qué cambió, nunca las llaves.
     _auditar(db, staff, "pey.conexion", despues={"api_key": bool(datos.api_key), "webhook_secret": bool(datos.webhook_secret), "vigencia_qr_s": datos.vigencia_qr_s})
     await db.commit()
-    return {
-        "conectado": bool(r.pey_api_key_cifrada),
-        "webhook": bool(r.pey_webhook_secret_cifrado),
-        "webhook_url": f"/api/webhooks/pey/{r.id}",
-        "vigencia_qr_s": r.vigencia_qr_s,
-    }
+    return _estado_pey(r)
 
 
 class Resolucion(BaseModel):
