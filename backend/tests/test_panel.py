@@ -10,14 +10,32 @@ def test_marca_por_defecto_es_completa_y_legible():
     assert marcas.contraste(m.colores.tinta, m.colores.fondo) >= 4.5
 
 
-def test_marca_rechaza_colores_ilegibles():
+def test_paleta_libre_avisa_pero_no_bloquea():
     import pytest
     from pydantic import ValidationError
 
-    with pytest.raises(ValidationError, match="no se lee bien"):
-        marcas.Marca.model_validate({"colores": {"fondo": "#FFFFFF", "superficie": "#FFFFFF", "tinta": "#DDDDDD"}})
+    m = marcas.Marca.model_validate({"colores": {"fondo": "#FFFFFF", "superficie": "#FFFFFF", "tinta": "#DDDDDD"}})
+    assert m.publica()["avisos"] == ["El texto no se lee bien sobre el fondo o las tarjetas"]
     with pytest.raises(ValidationError, match="#RRGGBB"):
         marcas.Marca.model_validate({"colores": {"acento": "rojo"}})
+    with pytest.raises(ValidationError, match="#RRGGBB"):
+        marcas.Marca.model_validate({"colores": {"precio": "verde"}})
+
+
+def test_marca_acepta_imagenes_propias_o_https_y_nada_mas():
+    import pytest
+    from pydantic import ValidationError
+
+    propia = "/api/imagenes/0b7c1c5e-8d55-4c47-9d3a-1f6a2b3c4d5e"
+    m = marcas.Marca.model_validate({"fondo": {"imagen_url": propia, "velo": 40}, "portada_url": "https://ejemplo.mx/p.jpg", "logo_url": propia})
+    assert m.fondo.imagen_url == propia and m.fondo.velo == 40
+    for mala in ("javascript:alert(1)", "http://inseguro.mx/a.png", "/api/otra/cosa", "https://a b"):
+        with pytest.raises(ValidationError):
+            marcas.Marca.model_validate({"portada_url": mala})
+    with pytest.raises(ValidationError):
+        marcas.Marca.model_validate({"animaciones": {"entrada": "explotar"}})
+    with pytest.raises(ValidationError):
+        marcas.Marca.model_validate({"diseno": {"tamano_texto": 300}})
 
 
 def test_impresion_calcula_columnas():
