@@ -17,6 +17,7 @@ def _url_async(url: str) -> str:
 @dataclass(frozen=True)
 class Config:
     database_url: str = field(default_factory=lambda: _url_async(os.environ.get("DATABASE_URL", "")))
+    db_schema: str = field(default_factory=lambda: os.environ.get("DB_SCHEMA", ""))
     secret_key: str = field(default_factory=lambda: os.environ.get("SECRET_KEY", ""))
     cookies_seguras: bool = field(default_factory=lambda: os.environ.get("COOKIES_SEGURAS", "1") == "1")
     duracion_sesion_staff_h: int = field(default_factory=lambda: int(os.environ.get("DURACION_SESION_STAFF_H", "12")))
@@ -25,6 +26,8 @@ class Config:
     pey_base_url: str = field(default_factory=lambda: os.environ.get("PEY_BASE_URL", "https://api.pey.mx"))
     # Conciliación con pey cada N segundos (0 la apaga; las pruebas llaman barrer() directo).
     barrido_s: int = field(default_factory=lambda: int(os.environ.get("BARRIDO_S", "60")))
+    # Carpeta con el frontend compilado; vacía = solo API (desarrollo con vite).
+    frontend_dir: str = field(default_factory=lambda: os.environ.get("FRONTEND_DIR", ""))
     cobro_expiracion_s: int = field(default_factory=lambda: int(os.environ.get("COBRO_EXPIRACION_S", "600")))
 
     def validar(self) -> None:
@@ -32,6 +35,8 @@ class Config:
             raise RuntimeError("Falta DATABASE_URL")
         if len(self.secret_key) < 32:
             raise RuntimeError("SECRET_KEY debe tener al menos 32 caracteres")
+        if self.db_schema and not self.db_schema.replace("_", "").isalnum():
+            raise RuntimeError("DB_SCHEMA solo admite letras, números y _")
         if self.pey_modo not in ("live", "simulado"):
             raise RuntimeError("PEY_MODO debe ser live o simulado")
         if self.pey_modo == "live" and not self.fernet_key:
