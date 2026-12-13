@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, useEventos } from "../api";
-import { pesos } from "../dinero";
+import { aCentavos, pesos } from "../dinero";
 import { imprimirTicket } from "../impresion/impresora";
 import { cuenta } from "../impresion/tickets";
-import { ESTADO_RONDA, type Sesion } from "../tipos";
+import { ESTADO_RONDA, type PagoResumen, type Sesion } from "../tipos";
 import { Avatar, Progreso, useAviso } from "../ui/comun";
 import { useNegocio } from "./contexto";
 
@@ -17,6 +17,7 @@ export default function Mesero() {
   const [mesas, setMesas] = useState<MesaPiso[]>([]);
   const [elegida, setElegida] = useState<string | null>(null);
   const [filtro, setFiltro] = useState<"todas" | "atencion">("todas");
+  const [cerrada, setCerrada] = useState<{ id: string; numero: string } | null>(null);
 
   const cargar = async () => setMesas(await api<MesaPiso[]>("/api/mesero/mesas"));
   useEffect(() => {
@@ -49,6 +50,31 @@ export default function Mesero() {
             </button>
           </div>
         </header>
+        {cerrada && (
+          <div className="tarjeta-suave fila aviso-reabrir">
+            <span className="pequeno">{config.marca.textos.palabra_mesa} {cerrada.numero} cerrada. ¿Fue un error?</span>
+            <span className="fila" style={{ gap: 8 }}>
+              <button
+                className="btn btn-contorno btn-chico"
+                onClick={async () => {
+                  const motivo = window.prompt("¿Por qué se reabre? (solo dentro de 30 minutos)");
+                  if (!motivo) return;
+                  try {
+                    await api(`/api/mesero/sesiones/${cerrada.id}/reabrir`, { method: "POST", json: { motivo } });
+                    aviso("Mesa reabierta");
+                    setCerrada(null);
+                    await cargar();
+                  } catch (e) {
+                    aviso(e instanceof Error ? e.message : "No se pudo reabrir", true);
+                  }
+                }}
+              >
+                Reabrir
+              </button>
+              <button className="btn btn-fantasma btn-chico" onClick={() => setCerrada(null)} aria-label="Ocultar">×</button>
+            </span>
+          </div>
+        )}
         <div className="mesas-rejilla">
           {visibles.map((m) => {
             const s = m.sesion;
@@ -85,12 +111,23 @@ export default function Mesero() {
           })}
         </div>
       </div>
-      {mesa && <Detalle mesa={mesa} cerrar={() => setElegida(null)} recargar={cargar} palabraMesa={config.marca.textos.palabra_mesa} aviso={aviso} />}
+      {mesa && (
+        <Detalle
+          mesa={mesa}
+          cerrar={() => setElegida(null)}
+          alCerrarMesa={(id) => setCerrada({ id, numero: mesa.numero })}
+          recargar={cargar}
+          palabraMesa={config.marca.textos.palabra_mesa}
+          aviso={aviso}
+        />
+      )}
     </div>
   );
 }
 
-function Detalle({ mesa, cerrar, recargar, palabraMesa, aviso }: { mesa: MesaPiso; cerrar: () => void; recargar: () => Promise<void>; palabraMesa: string; aviso: (t: string, e?: boolean) => void }) {
+type Aviso = (t: string, e?: boolean) => void;
+
+function Detalle({ mesa, cerrar, alCerrarMesa, recargar, palabraMesa, aviso }: { mesa: MesaPiso; cerrar: () => void; alCerrarMesa: (id: string) => void; recargar: () => Promise<void>; palabraMesa: string; aviso: Aviso }) {
   const { config } = useNegocio();
   const s = mesa.sesion;
   const [sinTel, setSinTel] = useState("");
@@ -100,8 +137,10 @@ function Detalle({ mesa, cerrar, recargar, palabraMesa, aviso }: { mesa: MesaPis
       await api(ruta, { method: "POST", json: cuerpo ?? {} });
       if (ok) aviso(ok);
       await recargar();
+      return true;
     } catch (e) {
       aviso(e instanceof Error ? e.message : "No se pudo", true);
+      return false;
     }
   };
 
@@ -136,8 +175,10 @@ function Detalle({ mesa, cerrar, recargar, palabraMesa, aviso }: { mesa: MesaPis
       if (!r) return;
       motivo = r;
     }
-    await accion(`/api/mesero/sesiones/${s.id}/cerrar`, { motivo }, `${palabraMesa} ${mesa.numero} cerrada`);
-    cerrar();
+    if (await accion(`/api/mesero/sesiones/${s.id}/cerrar`, { motivo }, `${palabraMesa} ${mesa.numero} cerrada`)) {
+      alCerrarMesa(s.id);
+      cerrar();
+    }
   };
 
   return (
@@ -178,6 +219,7 @@ function Detalle({ mesa, cerrar, recargar, palabraMesa, aviso }: { mesa: MesaPis
                     <Avatar nombre={c.alias} id={c.id} color={c.color} tam={28} />
                     {c.alias}
                     {c.sin_telefono && <span className="etiqueta">sin celular</span>}
+                    {(s.cuenta.saldo_a_favor?.[c.id] ?? 0) > 0 && <span className="etiqueta acento">{pesos(s.cuenta.saldo_a_favor[c.id])} a favor</span>}
                   </span>
                   <span className="pequeno mono">
                     {f ? (f.pendiente_centavos <= 0 && f.consumo_centavos > 0 ? <span className="etiqueta exito">Pagó</span> : pesos(f.pendiente_centavos)) : "—"}
@@ -196,6 +238,8 @@ function Detalle({ mesa, cerrar, recargar, palabraMesa, aviso }: { mesa: MesaPis
               <button className="btn btn-contorno btn-chico">Agregar</button>
             </form>
           </section>
+          <QrPendientes sesion={s} accion={accion} />
+          {s.cuenta.saldo_centavos > 0 && <Cobrar sesion={s} recargar={recargar} aviso={aviso} />}
           <section className="pila" style={{ ["--gap" as string]: "8px" }}>
             <h3 className="mayus suave">Rondas</h3>
             {s.rondas.length === 0 && <p className="suave pequeno">Aún no piden nada.</p>}
@@ -208,7 +252,21 @@ function Detalle({ mesa, cerrar, recargar, palabraMesa, aviso }: { mesa: MesaPis
                 {r.items.map((i) => (
                   <div key={i.id} className={`fila pequeno${i.cancelado ? " tachado" : ""}`}>
                     <span>{i.cantidad}× {i.nombre}</span>
-                    <span className="mono">{pesos(i.importe_centavos)}</span>
+                    <span className="fila" style={{ gap: 8 }}>
+                      <span className="mono">{pesos(i.importe_centavos)}</span>
+                      {!i.cancelado && (
+                        <button
+                          className="btn btn-fantasma btn-chico enlace-peligro"
+                          onClick={() => {
+                            const pagado = i.porciones.reduce((a, p) => a + p.pagado_centavos, 0);
+                            const motivo = window.prompt(pagado > 0 ? `Ya se pagaron ${pesos(pagado)}; regresan como saldo a favor. ¿Motivo de la cancelación?` : "¿Motivo de la cancelación?");
+                            if (motivo) accion(`/api/mesero/items/${i.id}/cancelar`, { motivo }, "Platillo cancelado");
+                          }}
+                        >
+                          Cancelar
+                        </button>
+                      )}
+                    </span>
                   </div>
                 ))}
                 {r.estado === "listo" && (
@@ -226,5 +284,129 @@ function Detalle({ mesa, cerrar, recargar, palabraMesa, aviso }: { mesa: MesaPis
         </div>
       )}
     </aside>
+  );
+}
+
+
+function QrPendientes({ sesion, accion }: { sesion: Sesion; accion: (ruta: string, cuerpo?: unknown, ok?: string) => Promise<boolean> }) {
+  const pendientes = sesion.pagos.filter((p) => p.metodo === "codi" && (p.estado === "pendiente" || p.estado === "creando_cobro"));
+  if (pendientes.length === 0) return null;
+  const alias = (id: string | null) => sesion.comensales.find((c) => c.id === id)?.alias ?? "Alguien";
+  return (
+    <section className="pila" style={{ ["--gap" as string]: "8px" }}>
+      <h3 className="mayus suave">Pagando con CoDi</h3>
+      {pendientes.map((p) => (
+        <div key={p.id} className="fila tarjeta-suave">
+          <span className="pequeno">
+            {alias(p.pagador_id)} · <span className="mono">{pesos(p.monto_consumo_centavos + p.propina_centavos)}</span>
+          </span>
+          <button
+            className="btn btn-contorno btn-chico"
+            disabled={p.estado !== "pendiente"}
+            onClick={() => {
+              const motivo = window.prompt("¿Por qué se cancela el QR? Antes se revisa con el banco que no se haya pagado.");
+              if (motivo) accion(`/api/mesero/pagos/${p.id}/cancelar`, { motivo }, "QR cancelado");
+            }}
+          >
+            Cancelar QR
+          </button>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+type Metodo = "efectivo" | "terminal" | "saldo";
+type OpcionCobro = "mis_platillos" | "dividir" | "toda_la_cuenta" | "otra_cantidad";
+
+/** Cobro en efectivo, terminal o saldo a favor. El monto final lo calcula el servidor. */
+function Cobrar({ sesion, recargar, aviso }: { sesion: Sesion; recargar: () => Promise<void>; aviso: Aviso }) {
+  const { config } = useNegocio();
+  const conDeuda = sesion.comensales.filter((c) => (sesion.cuenta.por_comensal[c.id]?.pendiente_centavos ?? 0) > 0);
+  const [pagador, setPagador] = useState(conDeuda[0]?.id ?? sesion.comensales[0]?.id ?? "");
+  const [beneficiario, setBeneficiario] = useState("");
+  const [opcion, setOpcion] = useState<OpcionCobro>("mis_platillos");
+  const [metodo, setMetodo] = useState<Metodo>("efectivo");
+  const [personas, setPersonas] = useState(Math.max(1, conDeuda.length));
+  const [otra, setOtra] = useState("");
+  const [propina, setPropina] = useState<number>(config.marca.propinas.includes(10) ? 10 : config.marca.propinas[0] ?? 0);
+  const [referencia, setReferencia] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const operacion = useRef(crypto.randomUUID()); // mismo id si aprietan dos veces: el servidor no duplica
+  const saldo = sesion.cuenta.saldo_a_favor?.[pagador] ?? 0;
+
+  const cobrar = async () => {
+    setEnviando(true);
+    try {
+      const r = await api<{ pago: PagoResumen }>(`/api/mesero/sesiones/${sesion.id}/pagos`, {
+        method: "POST",
+        json: {
+          metodo,
+          opcion,
+          pagador_id: pagador,
+          beneficiario_id: beneficiario || null,
+          personas: opcion === "dividir" ? personas : null,
+          monto: opcion === "otra_cantidad" ? aCentavos(otra) : null,
+          propina_porcentaje: metodo === "saldo" ? null : propina,
+          referencia: metodo === "terminal" ? referencia : null,
+          operacion_id: operacion.current,
+        },
+      });
+      aviso(`Cobrado ${pesos(r.pago.total_centavos)} (${metodo})`);
+      operacion.current = crypto.randomUUID();
+      setReferencia("");
+      setOtra("");
+      await recargar();
+    } catch (e) {
+      aviso(e instanceof Error ? e.message : "No se pudo cobrar", true);
+    } finally {
+      setEnviando(false);
+    }
+  };
+
+  const opciones: [OpcionCobro, string][] = [["mis_platillos", "Lo suyo"], ["dividir", "Dividir"], ["toda_la_cuenta", "Todo"], ["otra_cantidad", "Otra cantidad"]];
+  const metodos: [Metodo, string][] = [["efectivo", "Efectivo"], ["terminal", "Terminal"], ...(saldo > 0 ? ([["saldo", `Saldo ${pesos(saldo)}`]] as [Metodo, string][]) : [])];
+  return (
+    <section className="pila cobro-mesero" style={{ ["--gap" as string]: "10px" }}>
+      <h3 className="mayus suave">Cobrar</h3>
+      <label className="pila pequeno" style={{ ["--gap" as string]: "4px" }}>
+        Quién paga
+        <select className="entrada" value={pagador} onChange={(e) => setPagador(e.target.value)}>
+          {sesion.comensales.map((c) => <option key={c.id} value={c.id}>{c.alias}</option>)}
+        </select>
+      </label>
+      {opcion === "mis_platillos" && (
+        <label className="pila pequeno" style={{ ["--gap" as string]: "4px" }}>
+          Lo de quién
+          <select className="entrada" value={beneficiario} onChange={(e) => setBeneficiario(e.target.value)}>
+            <option value="">Lo suyo</option>
+            {sesion.comensales.filter((c) => c.id !== pagador).map((c) => <option key={c.id} value={c.id}>Lo de {c.alias}</option>)}
+          </select>
+        </label>
+      )}
+      <div className="chips">
+        {opciones.map(([id, t]) => <button key={id} className="chip" aria-pressed={opcion === id} onClick={() => setOpcion(id)}>{t}</button>)}
+      </div>
+      {opcion === "dividir" && (
+        <span className="contador chico">
+          <button className="btn btn-contorno btn-redondo" onClick={() => setPersonas((p) => Math.max(1, p - 1))} aria-label="Menos personas">−</button>
+          <span className="mono">{personas} personas</span>
+          <button className="btn btn-contorno btn-redondo" onClick={() => setPersonas((p) => Math.min(30, p + 1))} aria-label="Más personas">+</button>
+        </span>
+      )}
+      {opcion === "otra_cantidad" && <input className="entrada mono" inputMode="decimal" placeholder="$0.00" value={otra} onChange={(e) => setOtra(e.target.value)} />}
+      <div className="chips">
+        {metodos.map(([id, t]) => <button key={id} className="chip" aria-pressed={metodo === id} onClick={() => setMetodo(id)}>{t}</button>)}
+      </div>
+      {metodo === "terminal" && <input className="entrada mono" placeholder="Folio del voucher" value={referencia} onChange={(e) => setReferencia(e.target.value)} maxLength={80} />}
+      {metodo !== "saldo" && config.marca.propinas.length > 0 && (
+        <div className="chips">
+          {config.marca.propinas.map((p) => <button key={p} className="chip" aria-pressed={propina === p} onClick={() => setPropina(p)}>{p === 0 ? "Sin propina" : `${p}%`}</button>)}
+        </div>
+      )}
+      <button className="btn btn-primario btn-bloque" onClick={cobrar} disabled={enviando || !pagador || (metodo === "terminal" && !referencia.trim()) || (opcion === "otra_cantidad" && !aCentavos(otra))}>
+        Registrar cobro
+      </button>
+    </section>
   );
 }
