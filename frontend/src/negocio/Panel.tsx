@@ -5,9 +5,11 @@ import { api } from "../api";
 import { aCentavos, pesos } from "../dinero";
 import * as impresora from "../impresion/impresora";
 import { prueba, cuenta, type Impresion } from "../impresion/tickets";
-import { contraste, FAMILIAS, TEMAS_EJEMPLO, variablesDe, type Marca } from "../tema";
+import { variablesDe } from "../tema";
 import { useAviso } from "../ui/comun";
 import { useNegocio } from "./contexto";
+import EditorMarca from "./EditorMarca";
+import { subirImagen } from "./imagenes";
 import Pagos from "./Pagos";
 
 export default function Panel() {
@@ -31,222 +33,6 @@ export default function Panel() {
         <Route path="pagos" element={<Pagos />} />
         <Route path="*" element={<Navigate to="/negocio/panel/marca" replace />} />
       </Routes>
-    </div>
-  );
-}
-
-/* ---------------- Marca ---------------- */
-
-const NOMBRES_COLOR: [keyof Marca["colores"], string][] = [
-  ["fondo", "Fondo"],
-  ["superficie", "Tarjetas"],
-  ["tinta", "Texto"],
-  ["acento", "Acento"],
-  ["sobre_acento", "Texto en botones"],
-];
-
-const GIROS: [string, string][] = [
-  ["restaurante", "Restaurante"],
-  ["taqueria", "Taquería"],
-  ["cafeteria", "Cafetería"],
-  ["bar", "Bar"],
-  ["sushi", "Sushi"],
-  ["pizzeria", "Pizzería"],
-  ["panaderia", "Panadería"],
-  ["food_truck", "Food truck"],
-  ["otro", "Otro"],
-];
-
-function EditorMarca() {
-  const { config, recargar } = useNegocio();
-  const aviso = useAviso();
-  const [m, setM] = useState<Marca>(config.marca);
-  const [guardando, setGuardando] = useState(false);
-  const set = <K extends keyof Marca>(k: K, v: Marca[K]) => setM((x) => ({ ...x, [k]: v }));
-  const legible = contraste(m.colores.tinta, m.colores.fondo) >= 4.5 && contraste(m.colores.tinta, m.colores.superficie) >= 4.5;
-  const botonLegible = contraste(m.colores.sobre_acento, m.colores.acento) >= 3;
-  const cambiado = JSON.stringify(m) !== JSON.stringify(config.marca);
-
-  const guardar = async () => {
-    setGuardando(true);
-    try {
-      const { familias: _f, ...cuerpo } = m;
-      await api("/api/panel/marca", { method: "PUT", json: cuerpo });
-      await recargar();
-      aviso("Listo: las mesas ya ven la marca nueva");
-    } catch (e) {
-      aviso(e instanceof Error ? e.message : "No se pudo guardar", true);
-    } finally {
-      setGuardando(false);
-    }
-  };
-
-  return (
-    <div className="editor-con-vista">
-      <div className="editor pila" style={{ ["--gap" as string]: "26px" }}>
-        <section className="pila">
-          <h2 className="titulo-bloque">Empieza con un estilo</h2>
-          <div className="temas">
-            {TEMAS_EJEMPLO.map((t) => {
-              const c = t.marca.colores!;
-              return (
-                <button key={t.nombre} className="tema" onClick={() => setM((x) => ({ ...x, ...t.marca, familias: FAMILIAS[t.marca.fuentes!] }))} style={{ background: c.fondo, color: c.tinta }}>
-                  <span style={{ fontFamily: `"${FAMILIAS[t.marca.fuentes!].display}"`, fontSize: 22 }}>Aa</span>
-                  <span className="tema-muestras">
-                    {[c.superficie, c.acento, c.tinta].map((x) => (
-                      <i key={x} style={{ background: x }} />
-                    ))}
-                  </span>
-                  <span className="pequeno negrita">{t.nombre}</span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
-        <section className="pila">
-          <h2 className="titulo-bloque">Colores</h2>
-          <div className="colores">
-            {NOMBRES_COLOR.map(([k, nombre]) => (
-              <label key={k} className="color">
-                <input type="color" value={m.colores[k]} onChange={(e) => set("colores", { ...m.colores, [k]: e.target.value.toUpperCase() })} />
-                <span>
-                  <b className="pequeno">{nombre}</b>
-                  <span className="mono pequeno suave">{m.colores[k]}</span>
-                </span>
-              </label>
-            ))}
-          </div>
-          {(!legible || !botonLegible) && (
-            <div className="alerta">
-              {!legible ? "El texto no se lee bien sobre el fondo. Oscurece el texto o aclara el fondo." : "El texto de los botones casi no se ve sobre el acento."}
-            </div>
-          )}
-        </section>
-
-        <section className="pila">
-          <h2 className="titulo-bloque">Letra y forma</h2>
-          <div className="fuentes">
-            {(Object.keys(FAMILIAS) as Marca["fuentes"][]).map((f) => (
-              <button key={f} className="fuente" aria-pressed={m.fuentes === f} onClick={() => setM((x) => ({ ...x, fuentes: f, familias: FAMILIAS[f] }))}>
-                <span style={{ fontFamily: `"${FAMILIAS[f].display}"`, fontSize: 30, lineHeight: 1 }}>Tacos</span>
-                <span className="pequeno suave">{FAMILIAS[f].display}</span>
-              </button>
-            ))}
-          </div>
-          <div className="chips">
-            {(["redondo", "suave", "recto"] as const).map((r) => (
-              <button key={r} className="chip" aria-pressed={m.radio === r} onClick={() => set("radio", r)}>
-                {r === "redondo" ? "Redondo" : r === "suave" ? "Suave" : "Recto"}
-              </button>
-            ))}
-          </div>
-        </section>
-
-        <section className="pila">
-          <h2 className="titulo-bloque">Textos</h2>
-          <div className="rejilla-2">
-            <label className="campo">
-              <span>Giro</span>
-              <select className="entrada" value={m.giro} onChange={(e) => set("giro", e.target.value)}>
-                {GIROS.map(([v, n]) => (
-                  <option key={v} value={v}>{n}</option>
-                ))}
-              </select>
-            </label>
-            <label className="campo">
-              <span>¿Cómo le dicen a la mesa?</span>
-              <input className="entrada" value={m.textos.palabra_mesa} maxLength={20} onChange={(e) => set("textos", { ...m.textos, palabra_mesa: e.target.value })} placeholder="Mesa, Barra, Lugar…" />
-            </label>
-          </div>
-          <label className="campo">
-            <span>Saludo grande</span>
-            <input className="entrada" value={m.textos.saludo} maxLength={60} onChange={(e) => set("textos", { ...m.textos, saludo: e.target.value })} />
-          </label>
-          <label className="campo">
-            <span>Debajo del saludo</span>
-            <input className="entrada" value={m.textos.subtitulo} maxLength={120} onChange={(e) => set("textos", { ...m.textos, subtitulo: e.target.value })} />
-          </label>
-          <label className="campo">
-            <span>Al terminar de pagar</span>
-            <input className="entrada" value={m.textos.gracias} maxLength={80} onChange={(e) => set("textos", { ...m.textos, gracias: e.target.value })} />
-          </label>
-          <label className="campo">
-            <span>Logo (enlace a imagen PNG o SVG, opcional)</span>
-            <input className="entrada" value={m.logo_url ?? ""} onChange={(e) => set("logo_url", e.target.value || null)} placeholder="https://…" />
-          </label>
-        </section>
-
-        <section className="pila">
-          <h2 className="titulo-bloque">Propinas sugeridas</h2>
-          <div className="chips">
-            {[0, 5, 10, 12, 15, 18, 20].map((p) => (
-              <button key={p} className="chip" aria-pressed={m.propinas.includes(p)} onClick={() => set("propinas", m.propinas.includes(p) ? m.propinas.filter((x) => x !== p) : [...m.propinas, p].sort((a, b) => a - b))}>
-                {p === 0 ? "Sin propina" : `${p}%`}
-              </button>
-            ))}
-          </div>
-          <label className="interruptor-fila">
-            <span>Mostrar fotos de los platillos</span>
-            <input type="checkbox" role="switch" checked={m.mostrar_fotos} onChange={(e) => set("mostrar_fotos", e.target.checked)} />
-          </label>
-        </section>
-
-        <div className="barra-guardar">
-          <button className="btn btn-fantasma" onClick={() => setM(config.marca)} disabled={!cambiado}>Deshacer</button>
-          <button className="btn btn-oscuro" onClick={guardar} disabled={!cambiado || guardando || !legible || !botonLegible}>
-            Guardar marca
-          </button>
-        </div>
-      </div>
-      <VistaCelular marca={m} nombre={config.restaurante.nombre} />
-    </div>
-  );
-}
-
-function VistaCelular({ marca, nombre }: { marca: Marca; nombre: string }) {
-  const vars = useMemo(() => variablesDe(marca), [marca]);
-  return (
-    <div className="vista-previa">
-      <span className="mayus suave">Así lo ven tus clientes</span>
-      <div className="celular" style={vars as React.CSSProperties}>
-        <div className="celular-pantalla">
-          <div className="fila pequeno" style={{ color: "var(--tinta-suave)", fontWeight: 600 }}>
-            <span>{marca.textos.palabra_mesa} 4 · {nombre}</span>
-            <span className="avatares">
-              {["#D9481C", "#2F7D4F", "#3B5BA9"].map((c, i) => (
-                <span key={c} className="avatar" style={{ background: c, width: 24, height: 24, fontSize: 10 }}>{"ABC"[i]}</span>
-              ))}
-            </span>
-          </div>
-          {marca.logo_url && <img src={marca.logo_url} alt="" style={{ maxHeight: 34, width: "auto" }} />}
-          <h3 className="display" style={{ fontSize: 34 }}>{marca.textos.saludo}</h3>
-          <p className="pequeno" style={{ color: "var(--tinta-suave)", margin: 0 }}>{marca.textos.subtitulo}</p>
-          <div className="chips">
-            <span className="chip" aria-pressed="true">Entradas</span>
-            <span className="chip">Fuertes</span>
-            <span className="chip">Bebidas</span>
-          </div>
-          {[["Guacamole de molcajete", "Con totopos recién hechos.", 9000], ["Tacos de arrachera", "Tres piezas con salsa verde.", 8500]].map(([n, d, p]) => (
-            <div key={n as string} className="platillo">
-              {marca.mostrar_fotos && <span className="platillo-foto inicial display" style={{ width: 64, height: 64, fontSize: 30 }}>{(n as string)[0]}</span>}
-              <span className="platillo-texto">
-                <b style={{ fontSize: 14 }}>{n}</b>
-                <span className="pequeno" style={{ color: "var(--tinta-suave)", fontSize: 12 }}>{d}</span>
-                <span className="fila">
-                  <span className="mono negrita" style={{ fontSize: 13 }}>{pesos(p as number)}</span>
-                  <span className="mas" style={{ width: 26, height: 26, fontSize: 18 }}>+</span>
-                </span>
-              </span>
-            </div>
-          ))}
-          <div style={{ flex: 1 }} />
-          <div className="btn btn-primario btn-bloque" style={{ minHeight: 46, fontSize: 14, justifyContent: "space-between" }}>
-            <span>Ver carrito de la mesa</span>
-            <span className="mono">{pesos(17500)}</span>
-          </div>
-        </div>
-      </div>
     </div>
   );
 }
@@ -482,6 +268,9 @@ function EditorMenu() {
                 .filter((p) => p.categoria_id === c.id && !p.archivado)
                 .map((p) => (
                   <tr key={p.id}>
+                    <td className="celda-foto">
+                      <FotoPlatillo p={p} cambiar={(url) => intentar(() => api(`/api/panel/platillos/${p.id}`, { method: "PATCH", json: { foto_url: url } }), url ? "Foto lista" : "Foto quitada")} />
+                    </td>
                     <td>
                       <b>{p.nombre}</b>
                       {p.descripcion && <div className="pequeno suave">{p.descripcion}</div>}
@@ -525,6 +314,35 @@ function EditorMenu() {
           )}
         </section>
       ))}
+    </div>
+  );
+}
+
+function FotoPlatillo({ p, cambiar }: { p: PlatilloPanel; cambiar: (url: string | null) => void }) {
+  const aviso = useAviso();
+  const [subiendo, setSubiendo] = useState(false);
+  const elegir = async (f?: File) => {
+    if (!f) return;
+    setSubiendo(true);
+    try {
+      cambiar(await subirImagen(f, 1000));
+    } catch (e) {
+      aviso(e instanceof Error ? e.message : "No se pudo subir", true);
+    } finally {
+      setSubiendo(false);
+    }
+  };
+  return (
+    <div className="foto-platillo-editor">
+      <label className={`miniatura chica${subiendo ? " cargando-foto" : ""}`} style={p.foto_url ? { backgroundImage: `url("${p.foto_url}")` } : undefined} title={p.foto_url ? "Cambiar foto" : "Subir foto"}>
+        {!p.foto_url && <span aria-hidden>{subiendo ? "…" : "+ Foto"}</span>}
+        <input type="file" accept="image/*" hidden onChange={(e) => elegir(e.target.files?.[0])} />
+      </label>
+      {p.foto_url && (
+        <button className="enlace pequeno" onClick={() => cambiar(null)}>
+          Quitar
+        </button>
+      )}
     </div>
   );
 }
