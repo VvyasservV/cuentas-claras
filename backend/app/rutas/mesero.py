@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, Header
+from typing import Literal
+
+from fastapi import APIRouter, Depends, Header, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -13,8 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import db as base
 from app.db import sesion_db
 from app.dependencias import con_rol
-from app.modelos import Mesa, SesionMesa, UsuarioStaff
-from app.servicios import pedidos, sesiones, tiempo_real
+from app.modelos import Mesa, Pago, SesionMesa, UsuarioStaff
+from app.servicios import cobros, pagos, pedidos, sesiones, tiempo_real
 
 router = APIRouter(prefix="/api/mesero", tags=["mesero"])
 mesero = con_rol("mesero", "dueno")
@@ -42,6 +44,22 @@ class Participante(BaseModel):
 
 class Cancelar(BaseModel):
     motivo: str = Field(min_length=1, max_length=500)
+
+
+class CobroManual(BaseModel):
+    """Efectivo, terminal o saldo a favor. El monto lo recalcula el servidor según la opción."""
+
+    metodo: Literal["efectivo", "terminal", "saldo"]
+    opcion: Literal["mis_platillos", "dividir", "toda_la_cuenta", "otra_cantidad"]
+    pagador_id: uuid.UUID
+    beneficiario_id: uuid.UUID | None = None
+    monto: int | None = Field(default=None, gt=0)
+    personas: int | None = Field(default=None, ge=1, le=50)
+    propina_porcentaje: int | None = Field(default=None, ge=0, le=100)
+    propina_monto: int | None = Field(default=None, ge=0)
+    referencia: str | None = Field(default=None, max_length=80)
+    # Lo genera la pantalla del mesero una vez por cobro: si el botón se aprieta dos veces, no duplica.
+    operacion_id: str = Field(min_length=8, max_length=80)
 
 
 class Cerrar(BaseModel):
@@ -103,6 +121,12 @@ async def cerrar(sesion_id: uuid.UUID, datos: Cerrar, staff: UsuarioStaff = Depe
     return await sesiones.snapshot(db, sesion, para_staff=True)
 
 
+@router.post("/sesiones/{sesion_id}/reabrir")
+async def reabrir(sesion_id: uuid.UUID, datos: Cancelar, staff: UsuarioStaff = Depends(mesero), db: AsyncSession = Depends(sesion_db)):
+    sesion = await sesiones.reabrir(db, staff, sesion_id, datos.motivo)
+    return await sesiones.snapshot(db, sesion, para_staff=True)
+
+
 async def _snapshot(db: AsyncSession, sesion_id: uuid.UUID) -> dict:
     sesion = await db.get(SesionMesa, sesion_id)
     await db.refresh(sesion)
@@ -131,6 +155,41 @@ async def compartir(sesion_id: uuid.UUID, item_id: uuid.UUID, datos: list[Partic
 async def enviar_ronda(sesion_id: uuid.UUID, staff: UsuarioStaff = Depends(mesero), db: AsyncSession = Depends(sesion_db), if_match: int | None = Header(default=None)):
     await pedidos.enviar_ronda(db, sesion_id, staff, if_match)
     return await _snapshot(db, sesion_id)
+
+
+@router.post("/sesiones/{sesion_id}/pagos", status_code=201)
+async def cobrar(sesion_id: uuid.UUID, datos: CobroManual, response: Response, staff: UsuarioStaff = Depends(mesero), db: AsyncSession = Depends(sesion_db)):
+    solicitud = pagos.Solicitud(
+        metodo=datos.metodo,
+        opcion=datos.opcion,
+        pagador_id=datos.pagador_id,
+        beneficiario_id=datos.beneficiario_id,
+        monto=datos.monto,
+        personas=datos.personas,
+        propina_porcentaje=datos.propina_porcentaje,
+        propina_monto=datos.propina_monto,
+    )
+    pago, nuevo = await pagos.reservar(
+        db, sesion_id, solicitud, sesiones.Actor("staff", staff.id),
+        operacion_id=datos.operacion_id, referencia=datos.referencia, restaurante_id=staff.restaurante_id,
+    )
+    if nuevo:
+        await sesiones.cambio(db, await db.get(SesionMesa, sesion_id), "sesion.pago")
+    else:
+        response.status_code = 200
+    await db.commit()
+    return {"pago": pagos.resumen(pago), "sesion": await _snapshot(db, sesion_id)}
+
+
+@router.post("/pagos/{pago_id}/cancelar")
+async def cancelar_qr(pago_id: uuid.UUID, datos: Cancelar, request: Request, staff: UsuarioStaff = Depends(mesero), db: AsyncSession = Depends(sesion_db)):
+    """Cancela un QR CoDi pendiente; antes le pregunta a pey si ya se pagó."""
+    pago = await db.get(Pago, pago_id)
+    if pago is None or pago.restaurante_id != staff.restaurante_id:
+        raise sesiones.ErrorSesion("Ese pago no existe", 404)
+    await db.close()
+    pago = await cobros.cancelar_codi(base.fabrica(), request.app.state.pey_de, pago_id, sesiones.Actor("staff", staff.id), datos.motivo)
+    return pagos.resumen(pago)
 
 
 @router.post("/rondas/{ronda_id}/entregar")

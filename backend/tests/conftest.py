@@ -12,7 +12,7 @@ from app.modelos import Mesa, Restaurante, UsuarioStaff
 from app.seguridad import hash_password
 
 URL = os.environ.get("TEST_DATABASE_URL", "postgresql://postgres@localhost:5433/cuentas_test")
-TABLAS = "webhook_recibido, aplicacion_pago, pago, auditoria, evento, porcion, item, ronda, comensal, sesion_mesa, platillo, categoria, mesa, usuario_staff, restaurante"
+TABLAS = "incidencia_cobro, movimiento_saldo, webhook_recibido, aplicacion_pago, pago, auditoria, evento, porcion, item, ronda, comensal, sesion_mesa, platillo, categoria, mesa, usuario_staff, restaurante"
 
 
 @pytest.fixture

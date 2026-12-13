@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import uuid
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -14,8 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import db as base, seguridad
 from app.db import sesion_db
 from app.dependencias import comensal_actual, config
-from app.modelos import Categoria, Comensal, Platillo, SesionMesa
-from app.servicios import marca as marcas, pedidos, sesiones, tiempo_real
+from app.modelos import Categoria, Comensal, Pago, Platillo, SesionMesa
+from app.servicios import cobros, marca as marcas, pagos, pedidos, sesiones, tiempo_real
 
 router = APIRouter(prefix="/api", tags=["cliente"])
 
@@ -36,6 +38,23 @@ class NuevoItem(BaseModel):
 class EditarItem(BaseModel):
     cantidad: int | None = Field(default=None, ge=1, le=pedidos.MAX_CANTIDAD)
     notas: str | None = Field(default=None, max_length=200)
+
+
+class PagoCodi(BaseModel):
+    """Lo que elige el comensal. El monto final lo calcula el servidor al confirmar."""
+
+    opcion: Literal["mis_platillos", "dividir", "toda_la_cuenta", "otra_cantidad"]
+    beneficiario_id: uuid.UUID | None = None
+    monto: int | None = Field(default=None, gt=0)
+    personas: int | None = Field(default=None, ge=1, le=50)
+    propina_porcentaje: int | None = Field(default=None, ge=0, le=100)
+    propina_monto: int | None = Field(default=None, ge=0)
+
+    def solicitud(self, yo: Comensal) -> pagos.Solicitud:
+        return pagos.Solicitud(
+            metodo="codi", opcion=self.opcion, pagador_id=yo.id, beneficiario_id=self.beneficiario_id,
+            monto=self.monto, personas=self.personas, propina_porcentaje=self.propina_porcentaje, propina_monto=self.propina_monto,
+        )
 
 
 class Unirse(BaseModel):
@@ -186,3 +205,47 @@ async def enviar_ronda(
 ):
     await pedidos.enviar_ronda(db, sesion_id, _yo(yo), if_match)
     return await _responder(db, sesion_id, yo)
+
+
+@router.post("/sesiones/{sesion_id}/pagos/cotizar")
+async def cotizar(sesion_id: uuid.UUID, datos: PagoCodi, db: AsyncSession = Depends(sesion_db), yo: Comensal | None = Depends(comensal_actual)):
+    await _sesion_del_comensal(db, sesion_id, yo)
+    return await cobros.cotizar(db, sesion_id, datos.solicitud(yo))
+
+
+@router.post("/sesiones/{sesion_id}/pagos", status_code=201)
+async def pagar_codi(
+    sesion_id: uuid.UUID,
+    datos: PagoCodi,
+    request: Request,
+    db: AsyncSession = Depends(sesion_db),
+    yo: Comensal | None = Depends(comensal_actual),
+    idempotency_key: str | None = Header(default=None, min_length=8, max_length=80),
+):
+    await _sesion_del_comensal(db, sesion_id, yo)
+    if not idempotency_key:
+        raise HTTPException(422, "Falta el encabezado Idempotency-Key")
+    await db.close()  # no se queda una conexión abierta mientras se espera a pey
+    pago = await cobros.crear_codi(base.fabrica(), request.app.state.pey_de, sesion_id, datos.solicitud(yo), sesiones.Actor("comensal", yo.id), idempotency_key)
+    return pagos.resumen(pago, con_qr=True)
+
+
+async def _pago_mio(db: AsyncSession, sesion_id: uuid.UUID, pago_id: uuid.UUID, yo: Comensal | None) -> Pago:
+    await _sesion_del_comensal(db, sesion_id, yo)
+    pago = await db.get(Pago, pago_id)
+    if pago is None or pago.sesion_id != sesion_id or pago.pagador_id != yo.id:
+        raise HTTPException(404, "Ese pago no existe")
+    return pago
+
+
+@router.get("/sesiones/{sesion_id}/pagos/{pago_id}")
+async def ver_pago(sesion_id: uuid.UUID, pago_id: uuid.UUID, db: AsyncSession = Depends(sesion_db), yo: Comensal | None = Depends(comensal_actual)):
+    return pagos.resumen(await _pago_mio(db, sesion_id, pago_id, yo), con_qr=True)
+
+
+@router.post("/sesiones/{sesion_id}/pagos/{pago_id}/cancelar")
+async def cancelar_pago(sesion_id: uuid.UUID, pago_id: uuid.UUID, request: Request, db: AsyncSession = Depends(sesion_db), yo: Comensal | None = Depends(comensal_actual)):
+    await _pago_mio(db, sesion_id, pago_id, yo)
+    await db.close()
+    pago = await cobros.cancelar_codi(base.fabrica(), request.app.state.pey_de, pago_id, sesiones.Actor("comensal", yo.id), "el comensal cambió de forma de pago")
+    return pagos.resumen(pago)

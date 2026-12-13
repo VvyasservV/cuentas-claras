@@ -52,6 +52,9 @@ class PeyHttp:
             },
         )
 
+    async def cerrar(self) -> None:
+        await self._http.aclose()
+
     async def _req(self, metodo: str, ruta: str, cuerpo: dict | None = None) -> dict[str, Any]:
         resp = await self._http.request(metodo, ruta, json=cuerpo)
         try:

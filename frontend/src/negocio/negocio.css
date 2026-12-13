@@ -168,3 +168,6 @@ input[role="switch"]:checked::after { transform: translateX(18px); }
   .detalle-mesa { position: fixed; inset: 0; z-index: 30; height: auto; }
   .kds-columnas { grid-template-columns: 1fr; }
 }
+.aviso-reabrir { margin-bottom: 14px; }
+.enlace-peligro { color: var(--peligro, #B42318); padding: 2px 6px; }
+.cobro-mesero { border-top: 1px solid var(--linea, #e6e1d8); padding-top: 14px; }

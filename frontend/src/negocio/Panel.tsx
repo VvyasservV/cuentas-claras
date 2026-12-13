@@ -8,6 +8,7 @@ import { prueba, cuenta, type Impresion } from "../impresion/tickets";
 import { contraste, FAMILIAS, TEMAS_EJEMPLO, variablesDe, type Marca } from "../tema";
 import { useAviso } from "../ui/comun";
 import { useNegocio } from "./contexto";
+import Pagos from "./Pagos";
 
 export default function Panel() {
   return (
@@ -19,6 +20,7 @@ export default function Panel() {
           <NavLink to="impresora">Impresora</NavLink>
           <NavLink to="menu">Menú</NavLink>
           <NavLink to="mesas">Mesas y QR</NavLink>
+          <NavLink to="pagos">Pagos</NavLink>
         </nav>
       </header>
       <Routes>
@@ -26,6 +28,7 @@ export default function Panel() {
         <Route path="impresora" element={<EditorImpresora />} />
         <Route path="menu" element={<EditorMenu />} />
         <Route path="mesas" element={<EditorMesas />} />
+        <Route path="pagos" element={<Pagos />} />
         <Route path="*" element={<Navigate to="marca" replace />} />
       </Routes>
     </div>

@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import QRCode from "qrcode";
 import { useParams } from "react-router-dom";
 import { api, ErrorApi, useEventos } from "../api";
 import { aCentavos, pesos } from "../dinero";
 import { aplicarMarca, MARCA_BASE, type Marca } from "../tema";
-import { ESTADO_RONDA, type Categoria, type Item, type Platillo, type Sesion } from "../tipos";
+import { ESTADO_RONDA, type Categoria, type Item, type PagoResumen, type Platillo, type Sesion } from "../tipos";
 import { Avatar, Hoja, Progreso, useAviso } from "../ui/comun";
 import "./cliente.css";
 
@@ -426,7 +427,7 @@ function Carrito({ info, sesion, volver, irPagar, aviso }: { info: InfoMesa; ses
 /* ---------------- Pagar ---------------- */
 
 type Opcion = "mis_platillos" | "dividir" | "toda_la_cuenta" | "otra_cantidad";
-type Pago = { id: string; estado: string; total_centavos: number; consumo_centavos: number; propina_centavos: number; qr_image: string | null; qr_string: string | null; expira_en: string | null };
+type Pago = PagoResumen;
 
 function disponibles(sesion: Sesion) {
   let mio = 0;
@@ -454,6 +455,13 @@ function Pagar({ info, sesion, volver }: { info: InfoMesa; sesion: Sesion; volve
   const [pago, setPago] = useState<Pago | null>(null);
   const [enviando, setEnviando] = useState(false);
   const llave = useRef(crypto.randomUUID());
+  const saldoMio = sesion.yo ? sesion.cuenta.saldo_a_favor?.[sesion.yo] ?? 0 : 0;
+
+  // Si recargó la página con un QR vigente, lo recuperamos en vez de pedir otro.
+  const pendienteMio = sesion.pagos.find((p) => p.pagador_id === sesion.yo && p.metodo === "codi" && (p.estado === "pendiente" || p.estado === "creando_cobro"));
+  useEffect(() => {
+    if (!pago && pendienteMio) api<Pago>(`/api/sesiones/${sesion.id}/pagos/${pendienteMio.id}`).then(setPago).catch(() => {});
+  }, [pendienteMio?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const montos: Record<Opcion, number> = {
     mis_platillos: mio,
@@ -464,8 +472,9 @@ function Pagar({ info, sesion, volver }: { info: InfoMesa; sesion: Sesion; volve
   const consumo = montos[opcion];
   const montoPropina = Math.round((consumo * propina) / 100);
 
-  // Si el pago ya se confirmó (llega por el snapshot de la mesa), mostramos el éxito.
-  const confirmado = pago && sesion.pagos.find((p) => p.id === pago.id)?.estado === "pagado";
+  // El estado real llega por el snapshot de la mesa (webhook de pey o barrido).
+  const estadoReal = pago ? sesion.pagos.find((p) => p.id === pago.id)?.estado ?? pago.estado : null;
+  const confirmado = estadoReal === "pagado";
 
   const pagar = async () => {
     setEnviando(true);
@@ -473,14 +482,31 @@ function Pagar({ info, sesion, volver }: { info: InfoMesa; sesion: Sesion; volve
       const cuerpo = {
         opcion,
         personas: opcion === "dividir" ? personas : undefined,
-        monto_centavos: opcion === "otra_cantidad" ? consumo : undefined,
+        monto: opcion === "otra_cantidad" ? consumo : undefined,
         propina_porcentaje: propina,
       };
       setPago(await api<Pago>(`/api/sesiones/${sesion.id}/pagos`, { method: "POST", json: cuerpo, headers: { "Idempotency-Key": llave.current } }));
     } catch (e) {
+      llave.current = crypto.randomUUID(); // el intento falló: el siguiente es otro intento
       aviso(e instanceof Error ? e.message : "No se pudo generar el cobro", true);
     } finally {
       setEnviando(false);
+    }
+  };
+
+  const cancelar = async () => {
+    if (!pago) return;
+    try {
+      // El servidor le pregunta a pey antes de cancelar: si ya se pagó, lo confirma.
+      const r = await api<Pago>(`/api/sesiones/${sesion.id}/pagos/${pago.id}/cancelar`, { method: "POST" });
+      if (r.estado === "pagado") {
+        setPago(r);
+        return;
+      }
+      setPago(null);
+      llave.current = crypto.randomUUID();
+    } catch (e) {
+      aviso(e instanceof Error ? e.message : "No se pudo cancelar", true);
     }
   };
 
@@ -493,11 +519,21 @@ function Pagar({ info, sesion, volver }: { info: InfoMesa; sesion: Sesion; volve
         <div className="tarjeta" style={{ width: "100%" }}>
           <Progreso total={sesion.cuenta.consumo_centavos} pagado={sesion.cuenta.pagado_centavos} reservado={sesion.cuenta.reservado_centavos} />
         </div>
+        {saldoMio > 0 && <p className="pequeno suave centro">Te quedaron <b className="mono">{pesos(saldoMio)}</b> a favor; el restaurante te los devuelve o los guarda como crédito.</p>}
         <p className="display" style={{ fontSize: 26 }}>{info.marca.textos.gracias}</p>
       </div>
     );
 
-  if (pago) return <CobroCodi pago={pago} sesion={sesion} cancelar={() => { setPago(null); llave.current = crypto.randomUUID(); }} />;
+  if (pago && estadoReal === "en_revision")
+    return (
+      <div className="exito-pago">
+        <h1 className="display titulo-l">Estamos revisando tu pago</h1>
+        <p className="suave centro">El banco reportó un monto distinto. El restaurante ya lo ve y nada se pierde: si sobra, queda a tu favor.</p>
+        <button className="btn btn-contorno" onClick={() => setPago(null)}>Volver a la cuenta</button>
+      </div>
+    );
+
+  if (pago) return <CobroCodi pago={pago} estado={estadoReal ?? pago.estado} sesion={sesion} cancelar={cancelar} />;
 
   const opciones: { id: Opcion; titulo: string; detalle: string }[] = [
     { id: "mis_platillos", titulo: "Mis platillos", detalle: "Lo que pediste más tu parte de lo compartido" },
@@ -513,6 +549,7 @@ function Pagar({ info, sesion, volver }: { info: InfoMesa; sesion: Sesion; volve
         <span className="pequeno suave negrita">Cuenta · <span className="mono">{pesos(sesion.cuenta.consumo_centavos)}</span></span>
       </header>
       <h1 className="display titulo-l">¿Cómo quieres pagar?</h1>
+      {saldoMio > 0 && <p className="etiqueta exito">Tienes {pesos(saldoMio)} a favor: pídele al mesero que lo aplique.</p>}
       <Progreso total={sesion.cuenta.consumo_centavos} pagado={sesion.cuenta.pagado_centavos} reservado={sesion.cuenta.reservado_centavos} />
       <div className="pila" role="radiogroup" aria-label="Forma de pagar" style={{ ["--gap" as string]: "10px" }}>
         {opciones.map((o) => (
@@ -555,19 +592,31 @@ function Pagar({ info, sesion, volver }: { info: InfoMesa; sesion: Sesion; volve
   );
 }
 
-function CobroCodi({ pago, sesion, cancelar }: { pago: Pago; sesion: Sesion; cancelar: () => void }) {
+function useQr(pago: Pago) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    if (pago.qr_image) setSrc(pago.qr_image.startsWith("data:") ? pago.qr_image : `data:image/png;base64,${pago.qr_image}`);
+    else if (pago.qr_string) QRCode.toDataURL(pago.qr_string, { margin: 1, width: 480, errorCorrectionLevel: "M" }).then(setSrc).catch(() => setSrc(null));
+    else setSrc(null);
+  }, [pago.qr_image, pago.qr_string]);
+  return src;
+}
+
+function CobroCodi({ pago, estado, sesion, cancelar }: { pago: Pago; estado: string; sesion: Sesion; cancelar: () => void }) {
   const [ahora, setAhora] = useState(Date.now());
   useEffect(() => {
     const t = setInterval(() => setAhora(Date.now()), 1000);
     return () => clearInterval(t);
   }, []);
+  const qr = useQr(pago);
   const restante = pago.expira_en ? Math.max(0, new Date(pago.expira_en).getTime() - ahora) : null;
+  const vencido = estado === "expirado" || estado === "cancelado" || estado === "fallido" || restante === 0;
   const mm = restante !== null ? `${Math.floor(restante / 60000)}:${String(Math.floor((restante % 60000) / 1000)).padStart(2, "0")}` : "";
   const quien = useMemo(
     () =>
       sesion.comensales.map((c) => {
-        const pagos = sesion.pagos.filter((p) => p.comensal_id === c.id);
-        const pagado = pagos.filter((p) => p.estado === "pagado").reduce((a, p) => a + p.consumo_centavos, 0);
+        const pagos = sesion.pagos.filter((p) => p.pagador_id === c.id);
+        const pagado = pagos.filter((p) => p.estado === "pagado").reduce((a, p) => a + p.monto_consumo_centavos, 0);
         const pendiente = pagos.some((p) => p.estado === "pendiente");
         return { c, pagado, pendiente };
       }),
@@ -577,15 +626,17 @@ function CobroCodi({ pago, sesion, cancelar }: { pago: Pago; sesion: Sesion; can
     <>
       <header className="barra-mesa">
         <button className="btn btn-fantasma" onClick={cancelar}>← Cambiar forma de pago</button>
+        <span className="pequeno suave mono">Folio {pago.folio}</span>
       </header>
-      <h1 className="display titulo-l">Escanea con tu banco</h1>
-      <div className="tarjeta qr-codi">
-        {pago.qr_image ? <img src={pago.qr_image.startsWith("data:") ? pago.qr_image : `data:image/png;base64,${pago.qr_image}`} alt="Código QR de CoDi" /> : <div className="qr-vacio">Generando QR…</div>}
+      <h1 className="display titulo-l">{vencido ? "Este QR ya venció" : "Escanea con tu banco"}</h1>
+      <div className={`tarjeta qr-codi${vencido ? " vencido" : ""}`}>
+        {qr ? <img src={qr} alt="Código QR de CoDi" /> : <div className="qr-vacio">Generando QR…</div>}
         <span className="mono monto-grande">{pesos(pago.total_centavos)}</span>
         <span className="pequeno suave">
           {pago.propina_centavos > 0 && <>Incluye {pesos(pago.propina_centavos)} de propina · </>}
-          {restante !== null && (restante > 0 ? `vence en ${mm}` : "venció, genera otro")}
+          {vencido ? "ya no se puede pagar" : restante !== null && `vence en ${mm}`}
         </span>
+        {vencido && <button className="btn btn-primario" onClick={cancelar}>Generar otro QR</button>}
       </div>
       <p className="pequeno suave centro">Abre la app de tu banco, entra a CoDi y escanea. Esta pantalla cambia sola cuando tu banco confirme.</p>
       <Progreso total={sesion.cuenta.consumo_centavos} pagado={sesion.cuenta.pagado_centavos} reservado={sesion.cuenta.reservado_centavos} />

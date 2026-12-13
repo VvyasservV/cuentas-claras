@@ -23,6 +23,8 @@ class Config:
     fernet_key: str = field(default_factory=lambda: os.environ.get("FERNET_KEY", ""))
     pey_modo: str = field(default_factory=lambda: os.environ.get("PEY_MODO", "live"))  # live | simulado
     pey_base_url: str = field(default_factory=lambda: os.environ.get("PEY_BASE_URL", "https://api.pey.mx"))
+    # Conciliación con pey cada N segundos (0 la apaga; las pruebas llaman barrer() directo).
+    barrido_s: int = field(default_factory=lambda: int(os.environ.get("BARRIDO_S", "60")))
     cobro_expiracion_s: int = field(default_factory=lambda: int(os.environ.get("COBRO_EXPIRACION_S", "600")))
 
     def validar(self) -> None:

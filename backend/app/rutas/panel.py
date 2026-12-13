@@ -1,19 +1,23 @@
-"""Panel del dueño: marca, impresora, menú y mesas."""
+"""Panel del dueño: marca, impresora, menú, mesas, conexión con pey y bandeja de pagos por revisar."""
 
 from __future__ import annotations
 
 import secrets
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, HttpUrl
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import db as base
+from app.cifrado import Cifrador
 from app.db import sesion_db
 from app.dependencias import con_rol, staff_actual
 from app.modelos import Auditoria, Categoria, Mesa, Platillo, Restaurante, UsuarioStaff
-from app.servicios import marca as marcas, tiempo_real
+from app.servicios import conciliacion, marca as marcas, pagos, tiempo_real
 from app.servicios.pedidos import canal_menu
 
 router = APIRouter(prefix="/api/panel", tags=["panel"])
@@ -251,3 +255,105 @@ async def rotar_qr(mesa_id: uuid.UUID, staff: UsuarioStaff = Depends(dueno), db:
     _auditar(db, staff, "mesa.nuevo_qr", None, {"mesa_id": str(m.id)})
     await db.commit()
     return {"id": str(m.id), "numero": m.numero, "qr_token": m.qr_token, "activa": m.activa}
+
+
+# --- Conexión con pey y bandeja de pagos por revisar ---
+
+
+class ConexionPey(BaseModel):
+    """Se guardan cifradas; nunca se regresan. Mandar solo lo que cambia."""
+
+    api_key: str | None = Field(default=None, min_length=10, max_length=300)
+    webhook_secret: str | None = Field(default=None, min_length=10, max_length=300)
+    vigencia_qr_s: int | None = Field(default=None, ge=360, le=3600)
+
+
+def _estado_pey(r: Restaurante) -> dict:
+    return {
+        "conectado": bool(r.pey_api_key_cifrada),
+        "webhook": bool(r.pey_webhook_secret_cifrado),
+        "webhook_url": f"/api/webhooks/pey/{r.id}",
+        "vigencia_qr_s": r.vigencia_qr_s,
+    }
+
+
+@router.get("/pey")
+async def ver_pey(staff: UsuarioStaff = Depends(dueno), db: AsyncSession = Depends(sesion_db)):
+    return _estado_pey(await _restaurante(db, staff))
+
+
+@router.put("/pey")
+async def conectar_pey(datos: ConexionPey, request: Request, staff: UsuarioStaff = Depends(dueno), db: AsyncSession = Depends(sesion_db)):
+    r = await _restaurante(db, staff, bloquear=True)
+    cifrador = Cifrador(request.app.state.config.fernet_key)
+    if datos.api_key:
+        r.pey_api_key_cifrada = cifrador.cifrar(datos.api_key.strip())
+    if datos.webhook_secret:
+        r.pey_webhook_secret_cifrado = cifrador.cifrar(datos.webhook_secret.strip())
+    if datos.vigencia_qr_s:
+        r.vigencia_qr_s = datos.vigencia_qr_s
+    # En auditoría solo queda qué cambió, nunca las llaves.
+    _auditar(db, staff, "pey.conexion", despues={"api_key": bool(datos.api_key), "webhook_secret": bool(datos.webhook_secret), "vigencia_qr_s": datos.vigencia_qr_s})
+    await db.commit()
+    return _estado_pey(r)
+
+
+class Resolucion(BaseModel):
+    motivo: str = Field(min_length=3, max_length=500)
+
+
+class ResolverIncidencia(Resolucion):
+    estado: Literal["resuelta", "descartada"]
+    referencia: str = Field(min_length=1, max_length=120)  # folio de devolución, ticket de soporte, etc.
+
+
+class ResolverRevision(Resolucion):
+    accion: Literal["confirmar", "cancelar"]
+
+
+@router.get("/bandeja")
+async def ver_bandeja(staff: UsuarioStaff = Depends(dueno), db: AsyncSession = Depends(sesion_db)):
+    return await conciliacion.bandeja(db, staff.restaurante_id)
+
+
+@router.post("/incidencias/{incidencia_id}/resolver")
+async def resolver_incidencia(incidencia_id: uuid.UUID, datos: ResolverIncidencia, request: Request, staff: UsuarioStaff = Depends(dueno)):
+    inc = await conciliacion.resolver_incidencia(
+        base.fabrica(), request.app.state.pey_de, staff.id, staff.restaurante_id, incidencia_id, datos.estado, datos.motivo, datos.referencia
+    )
+    return {"id": str(inc.id), "estado": inc.estado}
+
+
+@router.post("/pagos/{pago_id}/resolver")
+async def resolver_revision(pago_id: uuid.UUID, datos: ResolverRevision, request: Request, staff: UsuarioStaff = Depends(dueno)):
+    pago = await conciliacion.resolver_revision(
+        base.fabrica(), request.app.state.pey_de, staff.id, staff.restaurante_id, pago_id, datos.accion, datos.motivo
+    )
+    return pagos.resumen(pago)
+
+
+@router.post("/sesiones/{sesion_id}/ajuste-revisado")
+async def ajuste_revisado(sesion_id: uuid.UUID, datos: Resolucion, staff: UsuarioStaff = Depends(dueno), db: AsyncSession = Depends(sesion_db)):
+    sesion = await conciliacion.ajuste_revisado(db, staff.id, staff.restaurante_id, sesion_id, datos.motivo)
+    return {"id": str(sesion.id), "requiere_ajuste": sesion.requiere_ajuste}
+
+
+class Devolucion(Resolucion):
+    comensal_id: uuid.UUID
+    monto_centavos: int = Field(gt=0)
+    referencia: str = Field(min_length=1, max_length=80)  # folio del SPEI o recibo de efectivo
+
+
+@router.post("/sesiones/{sesion_id}/devoluciones", status_code=201)
+async def devolver(sesion_id: uuid.UUID, datos: Devolucion, staff: UsuarioStaff = Depends(dueno), db: AsyncSession = Depends(sesion_db)):
+    """Solo el dueño devuelve dinero (decisión del 12 dic)."""
+    mov = await pagos.devolver(db, staff.id, staff.restaurante_id, sesion_id, datos.comensal_id, datos.monto_centavos, datos.referencia, datos.motivo)
+    await db.commit()
+    return {"id": str(mov.id), "saldo_a_favor": await pagos.saldo_a_favor(db, sesion_id, datos.comensal_id)}
+
+
+@router.post("/sesiones/{sesion_id}/conservar-credito")
+async def conservar_credito(sesion_id: uuid.UUID, datos: Resolucion, staff: UsuarioStaff = Depends(dueno), db: AsyncSession = Depends(sesion_db)):
+    saldos = await pagos.conservar_credito(db, staff.id, staff.restaurante_id, sesion_id, datos.motivo)
+    await db.commit()
+    return {"saldo_a_favor": saldos, "autorizado": True}

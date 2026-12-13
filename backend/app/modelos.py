@@ -14,7 +14,9 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    Sequence,
     String,
+    UniqueConstraint,
     Text,
     func,
     text,
@@ -37,9 +39,17 @@ APERTURAS = ("mesero", "cliente", "cliente_autorizado")
 ROLES = ("dueno", "mesero", "cocina")
 ESTADOS_SESION = ("por_autorizar", "abierta", "cuenta_pedida", "cerrada")
 ESTADOS_RONDA = ("nuevo", "preparando", "listo", "entregado")
-METODOS_PAGO = ("codi", "efectivo", "terminal")
+METODOS_PAGO = ("codi", "efectivo", "terminal", "saldo")
 OPCIONES_PAGO = ("mis_platillos", "dividir", "toda_la_cuenta", "otra_cantidad")
-ESTADOS_PAGO = ("pendiente", "pagado", "expirado", "fallido", "cancelado")
+ESTADOS_PAGO = ("creando_cobro", "pendiente", "pagado", "expirado", "fallido", "cancelado", "en_revision")
+# Estados que todavía apartan porciones (ver servicios/consumo.py).
+ESTADOS_RESERVA = ("creando_cobro", "pendiente")
+TIPOS_SALDO = ("excedente_pago", "cancelacion", "uso", "devolucion", "ajuste")
+ESTADOS_INCIDENCIA = ("abierta", "resuelta", "descartada")
+
+# Folios cortos y crecientes para tickets, numRef de pey (1 a 7 dígitos) y facturación futura.
+folio_sesion = Sequence("folio_sesion_seq", start=1)
+folio_pago = Sequence("folio_pago_seq", start=1)
 
 
 def _en(col: str, valores: tuple[str, ...]) -> str:
@@ -51,6 +61,7 @@ class Restaurante(Base):
     __table_args__ = (
         CheckConstraint(_en("modo_cocina", ("al_enviar", "al_pagar")), name="ck_restaurante_modo_cocina"),
         CheckConstraint(_en("apertura_sesion", APERTURAS), name="ck_restaurante_apertura"),
+        CheckConstraint("vigencia_qr_s BETWEEN 360 AND 3600", name="ck_restaurante_vigencia_qr"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -63,6 +74,8 @@ class Restaurante(Base):
     apertura_sesion: Mapped[str] = mapped_column(String(20), default="cliente")
     comensal_puede_enviar: Mapped[bool] = mapped_column(Boolean, default=True)
     pide_codigo_sesion: Mapped[bool] = mapped_column(Boolean, default=False)
+    # pey pide al menos 360 s; 10 min por defecto (decisión del 12 dic).
+    vigencia_qr_s: Mapped[int] = mapped_column(Integer, default=600, server_default="600")
     # Tema y textos del menú, y ajustes de la impresora de tickets (ver servicios/marca.py).
     marca: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
     impresion: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
@@ -136,7 +149,10 @@ class SesionMesa(Base):
     mesa_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("mesa.id"), index=True)
     estado: Mapped[str] = mapped_column(String(20))
     codigo_corto: Mapped[str] = mapped_column(String(4))
+    folio: Mapped[int] = mapped_column(BigInteger, folio_sesion, server_default=folio_sesion.next_value(), unique=True)
     version: Mapped[int] = mapped_column(Integer, default=1)
+    # Llegó dinero después de cerrar: el dueño lo revisa; la mesa no se reabre sola.
+    requiere_ajuste: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     abierta_por_staff: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("usuario_staff.id"))
     cerrada_por_staff: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("usuario_staff.id"))
     motivo_cierre: Mapped[str | None] = mapped_column(Text)
@@ -222,40 +238,74 @@ class Porcion(Base):
 
 
 class Pago(Base):
-    """Dinero que entró (o que se espera). La propina va aparte y nunca toca porciones."""
+    """Dinero que entró (o que se espera). La propina va aparte y nunca toca porciones.
+
+    total = monto_consumo + propina; monto_consumo = suma(aplicaciones) + sobrante.
+    La segunda igualdad cruza tablas y la revisa un trigger diferido (migración 0005).
+    """
 
     __tablename__ = "pago"
     __table_args__ = (
         CheckConstraint(_en("metodo", METODOS_PAGO), name="ck_pago_metodo"),
         CheckConstraint(_en("opcion", OPCIONES_PAGO), name="ck_pago_opcion"),
         CheckConstraint(_en("estado", ESTADOS_PAGO), name="ck_pago_estado"),
-        CheckConstraint("consumo_centavos > 0 AND propina_centavos >= 0 AND sobrante_centavos >= 0", name="ck_pago_montos"),
-        CheckConstraint("total_centavos = consumo_centavos + propina_centavos", name="ck_pago_total"),
+        CheckConstraint(
+            "monto_consumo_centavos > 0 AND propina_centavos >= 0 AND sobrante_centavos >= 0 "
+            "AND sobrante_centavos <= monto_consumo_centavos",
+            name="ck_pago_montos",
+        ),
+        CheckConstraint("total_centavos = monto_consumo_centavos + propina_centavos", name="ck_pago_total"),
+        # CoDi siempre tiene llave de idempotencia; efectivo y terminal, identificador de operación.
+        CheckConstraint("metodo <> 'codi' OR idempotency_key IS NOT NULL", name="ck_pago_codi_llave"),
+        CheckConstraint("metodo NOT IN ('efectivo', 'terminal') OR operacion_id IS NOT NULL", name="ck_pago_manual_operacion"),
+        CheckConstraint("metodo NOT IN ('efectivo', 'terminal', 'saldo') OR estado = 'pagado'", name="ck_pago_manual_pagado"),
+        CheckConstraint("idempotency_key IS NULL OR idempotency_hash IS NOT NULL", name="ck_pago_llave_hash"),
+        UniqueConstraint("restaurante_id", "idempotency_key", name="uq_pago_idempotencia"),
+        UniqueConstraint("restaurante_id", "operacion_id", name="uq_pago_operacion"),
         Index("ix_pago_sesion_estado", "sesion_id", "estado"),
+        # Un solo intento activo por pagador en la sesión.
+        Index(
+            "uq_pago_activo_por_pagador",
+            "sesion_id",
+            "pagador_id",
+            unique=True,
+            postgresql_where=text("estado IN ('creando_cobro', 'pendiente')"),
+        ),
+        Index("ix_pago_pendientes_vencen", "expira_en", postgresql_where=text("estado = 'pendiente'")),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
+    folio: Mapped[int] = mapped_column(BigInteger, folio_pago, server_default=folio_pago.next_value(), unique=True)
     restaurante_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("restaurante.id"), index=True)
     sesion_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sesion_mesa.id"))
-    comensal_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("comensal.id"))
+    # Quién paga y, si es distinto, cuyas porciones se cubren primero.
+    pagador_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("comensal.id"))
+    beneficiario_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("comensal.id"))
     metodo: Mapped[str] = mapped_column(String(10))
     opcion: Mapped[str] = mapped_column(String(20))
-    consumo_centavos: Mapped[int] = mapped_column(Integer)
+    monto_consumo_centavos: Mapped[int] = mapped_column(Integer)
     propina_centavos: Mapped[int] = mapped_column(Integer, default=0)
     total_centavos: Mapped[int] = mapped_column(Integer)
-    sobrante_centavos: Mapped[int] = mapped_column(Integer, default=0)
-    estado: Mapped[str] = mapped_column(String(10))
-    idempotency_key: Mapped[str | None] = mapped_column(String(80), unique=True)
+    sobrante_centavos: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    estado: Mapped[str] = mapped_column(String(15))
+    idempotency_key: Mapped[str | None] = mapped_column(String(80))
+    # sha256 del cuerpo: la misma llave con otro contenido se rechaza.
+    idempotency_hash: Mapped[str | None] = mapped_column(String(64))
+    operacion_id: Mapped[str | None] = mapped_column(String(80))
+    referencia: Mapped[str | None] = mapped_column(String(80))  # voucher de terminal, folio externo
     pey_cobro_id: Mapped[str | None] = mapped_column(String(80), unique=True)
     pey_transaccion_id: Mapped[str | None] = mapped_column(String(80), unique=True)
     num_ref: Mapped[str | None] = mapped_column(String(7))
     qr_string: Mapped[str | None] = mapped_column(Text)
     qr_image: Mapped[str | None] = mapped_column(Text)
     clave_rastreo: Mapped[str | None] = mapped_column(String(60))
+    motivo: Mapped[str | None] = mapped_column(Text)  # por qué falló, se canceló o está en revisión
+    resolucion: Mapped[dict | None] = mapped_column(JSONB)  # evidencia de la consulta a pey al resolver
     registrado_por_staff: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("usuario_staff.id"))
     creado_en: Mapped[datetime] = _ahora()
     expira_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     pagado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revisado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # última consulta a pey
 
 
 class AplicacionPago(Base):
@@ -267,6 +317,63 @@ class AplicacionPago(Base):
     pago_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("pago.id", ondelete="CASCADE"), primary_key=True)
     porcion_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("porcion.id"), primary_key=True, index=True)
     monto_centavos: Mapped[int] = mapped_column(Integer)
+
+
+class MovimientoSaldo(Base):
+    """Libro del saldo a favor: solo se insertan filas. El saldo es la suma de los movimientos."""
+
+    __tablename__ = "movimiento_saldo"
+    __table_args__ = (
+        CheckConstraint(_en("tipo", TIPOS_SALDO), name="ck_saldo_tipo"),
+        CheckConstraint(
+            "(tipo IN ('excedente_pago', 'cancelacion') AND monto_centavos > 0) "
+            "OR (tipo IN ('uso', 'devolucion') AND monto_centavos < 0) "
+            "OR (tipo = 'ajuste' AND monto_centavos <> 0)",
+            name="ck_saldo_signo",
+        ),
+        CheckConstraint("tipo <> 'devolucion' OR (referencia IS NOT NULL AND staff_id IS NOT NULL)", name="ck_saldo_devolucion"),
+        CheckConstraint("tipo <> 'ajuste' OR (motivo IS NOT NULL AND staff_id IS NOT NULL)", name="ck_saldo_ajuste"),
+        Index("uq_saldo_devolucion_ref", "restaurante_id", "referencia", unique=True, postgresql_where=text("tipo = 'devolucion'")),
+        Index("ix_saldo_sesion_comensal", "sesion_id", "comensal_id"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    restaurante_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("restaurante.id"), index=True)
+    sesion_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sesion_mesa.id"))
+    comensal_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("comensal.id"))
+    tipo: Mapped[str] = mapped_column(String(15))
+    monto_centavos: Mapped[int] = mapped_column(Integer)
+    pago_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("pago.id"))
+    item_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("item.id"))
+    origen_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("movimiento_saldo.id"))
+    referencia: Mapped[str | None] = mapped_column(String(80))
+    motivo: Mapped[str | None] = mapped_column(Text)
+    staff_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("usuario_staff.id"))
+    creado_en: Mapped[datetime] = _ahora()
+
+
+class IncidenciaCobro(Base):
+    """Dinero que pey reporta y no corresponde a ningún pago nuestro. Nunca se aplica solo."""
+
+    __tablename__ = "incidencia_cobro"
+    __table_args__ = (
+        CheckConstraint(_en("estado", ESTADOS_INCIDENCIA), name="ck_incidencia_estado"),
+        CheckConstraint("estado = 'abierta' OR (resuelto_por IS NOT NULL AND resolucion IS NOT NULL)", name="ck_incidencia_resuelta"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    restaurante_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("restaurante.id"), index=True)
+    transaccion_id: Mapped[str] = mapped_column(String(80), unique=True)
+    pey_cobro_id: Mapped[str | None] = mapped_column(String(80))
+    monto_centavos: Mapped[int | None] = mapped_column(Integer)
+    moneda: Mapped[str | None] = mapped_column(String(3))
+    payload: Mapped[dict] = mapped_column(JSONB)
+    estado: Mapped[str] = mapped_column(String(10), default="abierta", server_default="abierta")
+    sesion_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("sesion_mesa.id"))
+    resolucion: Mapped[dict | None] = mapped_column(JSONB)
+    resuelto_por: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("usuario_staff.id"))
+    resuelto_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    creado_en: Mapped[datetime] = _ahora()
 
 
 class WebhookRecibido(Base):

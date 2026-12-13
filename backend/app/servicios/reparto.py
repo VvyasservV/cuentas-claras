@@ -151,6 +151,15 @@ def propina(consumo: int, porcentaje: int | None = None, monto: int | None = Non
     return (consumo * porcentaje + 50) // 100
 
 
+def repartir_propina(propina_total: int, consumos: Sequence[int]) -> list[int]:
+    """Propina de un pago mixto: se decide una vez sobre todo lo que la persona cubre
+    y se reparte entre sus pagos en proporción a lo que cubre cada uno. Suma exacto."""
+    if any(c <= 0 for c in consumos):
+        raise ErrorReparto("cada pago debe cubrir algo de consumo")
+    partes = repartir_proporcional(propina_total, list(enumerate(consumos)))
+    return [partes[i] for i in range(len(consumos))]
+
+
 def _aplicar_monto(porciones: Sequence[Porcion], comensal_id: Hashable, monto: int) -> dict[Hashable, int]:
     """Aplica `monto` primero a las porciones del comensal y el resto proporcional."""
     aplicaciones: dict[Hashable, int] = {}
@@ -230,18 +239,37 @@ def verificar_aplicaciones(porciones: Sequence[Porcion], aplicaciones: Mapping[H
             raise ErrorReparto(f"la porción {pid} solo tiene {p.disponible} disponible, se pidieron {monto}")
 
 
-def aplicar_pago_tardio(porciones: Sequence[Porcion], aplicaciones: Mapping[Hashable, int]) -> tuple[dict[Hashable, int], int]:
-    """Para un webhook que llega después de que el cobro expiró.
+def aplicar_pago_tardio(
+    porciones: Sequence[Porcion],
+    aplicaciones: Mapping[Hashable, int],
+    beneficiario_id: Hashable | None = None,
+) -> tuple[dict[Hashable, int], int]:
+    """Para dinero que llega cuando su reserva ya no cuenta (QR vencido, cancelado o fallido).
 
-    El dinero ya entró, así que se acepta: se aplica lo que siga disponible en
-    cada porción y lo que sobre queda como saldo a favor.
+    El dinero ya entró, así que se acepta, pero sin pasar por encima de nadie:
+    `porciones` trae lo aplicado y lo reservado por OTROS pagos, y solo se usa lo disponible.
+    1. Primero las porciones que el pago quería cubrir, hasta lo que siga disponible.
+    2. Lo que quede, a otras porciones disponibles del beneficiario.
+    3. El resto es sobrante: saldo a favor del pagador.
     """
-    por_id = {p.id: p for p in porciones}
+    libre = {p.id: p.disponible for p in porciones}
     aplicadas: dict[Hashable, int] = {}
-    sobrante = 0
+    restante = 0
     for pid, monto in aplicaciones.items():
-        cabe = min(monto, por_id[pid].disponible) if pid in por_id else 0
+        if monto <= 0:
+            raise ErrorReparto("cada aplicación debe ser positiva")
+        cabe = min(monto, libre.get(pid, 0))
         if cabe:
             aplicadas[pid] = cabe
-        sobrante += monto - cabe
-    return aplicadas, sobrante
+            libre[pid] -= cabe
+        restante += monto - cabe
+    if restante and beneficiario_id is not None:
+        for p in porciones:
+            if restante == 0:
+                break
+            if p.comensal_id == beneficiario_id and libre[p.id] > 0:
+                cabe = min(libre[p.id], restante)
+                aplicadas[p.id] = aplicadas.get(p.id, 0) + cabe
+                libre[p.id] -= cabe
+                restante -= cabe
+    return aplicadas, restante
