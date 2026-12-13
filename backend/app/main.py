@@ -1,13 +1,15 @@
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
+import asyncio
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from app import config as cfg_mod, db
-from app.rutas import auth, cliente, cocina, mesero, panel
+from app.rutas import auth, cliente, cocina, mesero, panel, webhooks
+from app.servicios import conciliacion
 from app.servicios.cobros import fabrica_pey
 from app.servicios.sesiones import ErrorSesion
 
@@ -19,7 +21,12 @@ def crear_app(config: cfg_mod.Config | None = None) -> FastAPI:
     @asynccontextmanager
     async def vida(app: FastAPI):
         db.iniciar(config.database_url)
+        barrido = asyncio.create_task(conciliacion.ciclo_barrido(db.fabrica, app.state.pey_de, config.barrido_s)) if config.barrido_s > 0 else None
         yield
+        if barrido:
+            barrido.cancel()
+            with suppress(asyncio.CancelledError):
+                await barrido
         await db.cerrar()
 
     app = FastAPI(title="Cuentas Claras", lifespan=vida)
@@ -41,4 +48,5 @@ def crear_app(config: cfg_mod.Config | None = None) -> FastAPI:
     app.include_router(mesero.router)
     app.include_router(cocina.router)
     app.include_router(panel.router)
+    app.include_router(webhooks.router)
     return app
