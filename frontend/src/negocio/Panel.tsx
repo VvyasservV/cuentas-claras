@@ -16,11 +16,11 @@ export default function Panel() {
       <header className="panel-encabezado">
         <h1 className="display">Panel</h1>
         <nav className="pestanas">
-          <NavLink to="marca">Marca</NavLink>
-          <NavLink to="impresora">Impresora</NavLink>
-          <NavLink to="menu">Menú</NavLink>
-          <NavLink to="mesas">Mesas y QR</NavLink>
-          <NavLink to="pagos">Pagos</NavLink>
+          <NavLink to="/negocio/panel/marca">Marca</NavLink>
+          <NavLink to="/negocio/panel/impresora">Impresora</NavLink>
+          <NavLink to="/negocio/panel/menu">Menú</NavLink>
+          <NavLink to="/negocio/panel/mesas">Mesas y QR</NavLink>
+          <NavLink to="/negocio/panel/pagos">Pagos</NavLink>
         </nav>
       </header>
       <Routes>
@@ -29,7 +29,7 @@ export default function Panel() {
         <Route path="menu" element={<EditorMenu />} />
         <Route path="mesas" element={<EditorMesas />} />
         <Route path="pagos" element={<Pagos />} />
-        <Route path="*" element={<Navigate to="marca" replace />} />
+        <Route path="*" element={<Navigate to="/negocio/panel/marca" replace />} />
       </Routes>
     </div>
   );
