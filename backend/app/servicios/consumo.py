@@ -109,6 +109,8 @@ async def detalle(db: AsyncSession, sesion_id: uuid.UUID) -> dict[str, Any]:
             continue
         por_ronda[item.ronda_id].append(j)
         consumo += j["importe_centavos"]
+        if item.cancelado:
+            continue  # lo que se le pagó ya regresó como saldo a favor (cancelacion)
         for p in porciones[item.id]:
             a, r = pagos.get(p.id, (0, 0))
             fila = por_comensal[str(p.comensal_id)]

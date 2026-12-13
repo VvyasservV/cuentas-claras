@@ -13,7 +13,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modelos import Comensal, Item, Mesa, Platillo, Porcion, Restaurante, Ronda, SesionMesa, UsuarioStaff
+from app.modelos import AplicacionPago, Comensal, Item, Mesa, MovimientoSaldo, Pago, Platillo, Porcion, Restaurante, Ronda, SesionMesa, UsuarioStaff
 from app.servicios import consumo, reparto, tiempo_real
 from app.servicios.sesiones import Actor, ErrorSesion, auditar, bloquear_sesion, cambio
 
@@ -297,17 +297,33 @@ async def cancelar_item(db: AsyncSession, staff: UsuarioStaff, item_id: uuid.UUI
     if item.cancelado:
         raise ErrorSesion("Ese platillo ya estaba cancelado")
     porciones = list(await db.scalars(select(Porcion).where(Porcion.item_id == item.id)))
-    comprometido = await consumo.comprometido_por_porcion(db, [p.id for p in porciones])
-    if any(comprometido.values()):
-        # Fase 4: lo ya pagado se vuelve saldo a favor en vez de bloquear.
-        raise ErrorSesion("Ese platillo ya tiene pagos; resuélvelo desde la cuenta")
+    # Lo ya pagado regresa como saldo a favor de quien lo pagó, en proporción a lo que aplicó.
+    # La propina no se toca: solo el dueño la devuelve con un ajuste explícito.
+    # Un cobro todavía pendiente sobre este platillo, si se paga, cae en la regla de pago tardío.
+    pagado_por = await db.execute(
+        select(Pago.pagador_id, Porcion.comensal_id, func.sum(AplicacionPago.monto_centavos))
+        .join(AplicacionPago, AplicacionPago.pago_id == Pago.id)
+        .join(Porcion, Porcion.id == AplicacionPago.porcion_id)
+        .where(Porcion.item_id == item.id, Pago.estado == "pagado")
+        .group_by(Pago.pagador_id, Porcion.comensal_id)
+    )
+    devuelto: dict[uuid.UUID, int] = {}
+    for pagador_id, comensal_id, total in pagado_por:
+        quien = pagador_id or comensal_id
+        devuelto[quien] = devuelto.get(quien, 0) + int(total)
+    for comensal_id, monto in devuelto.items():
+        db.add(MovimientoSaldo(
+            restaurante_id=sesion.restaurante_id, sesion_id=sesion.id, comensal_id=comensal_id, tipo="cancelacion",
+            monto_centavos=monto, item_id=item.id, staff_id=staff.id, motivo=motivo,
+        ))
     item.cancelado = True
     item.cancelado_por_staff = staff.id
     item.motivo_cancelacion = motivo
     for p in porciones:
         p.monto_centavos = 0
     await db.flush()
-    auditar(db, sesion, Actor("staff", staff.id), "cancelar_item", {"item_id": str(item.id), "nombre": item.nombre_snapshot}, {"motivo": motivo})
+    auditar(db, sesion, Actor("staff", staff.id), "cancelar_item", {"item_id": str(item.id), "nombre": item.nombre_snapshot},
+            {"motivo": motivo, "saldo_a_favor": {str(k): v for k, v in devuelto.items()}})
     tiempo_real.publicar(
         db, staff.restaurante_id, canal_cocina(staff.restaurante_id), "item.cancelado", {"ronda_id": str(item.ronda_id), "item_id": str(item.id)}
     )
