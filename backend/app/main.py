@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import text
 
 from app import config as cfg_mod, db
-from app.rutas import auth, cliente, cocina, mesero, panel, webhooks
+from app.rutas import auth, cliente, cocina, imagenes, mesero, panel, webhooks
 from app.servicios import conciliacion
 from app.servicios.cobros import fabrica_pey
 from app.servicios.sesiones import ErrorSesion
@@ -51,6 +51,7 @@ def crear_app(config: cfg_mod.Config | None = None) -> FastAPI:
     app.include_router(cocina.router)
     app.include_router(panel.router)
     app.include_router(webhooks.router)
+    app.include_router(imagenes.router)
     _servir_frontend(app, config.frontend_dir)
     return app
 

@@ -3,7 +3,8 @@ import QRCode from "qrcode";
 import { useParams } from "react-router-dom";
 import { api, ErrorApi, useEventos } from "../api";
 import { aCentavos, pesos } from "../dinero";
-import { aplicarMarca, MARCA_BASE, type Marca } from "../tema";
+import { aplicarMarca, clasesDe, completar, type Marca } from "../tema";
+import { Celebracion, FondoMarca } from "../ui/marca";
 import { ESTADO_RONDA, type Categoria, type Item, type PagoResumen, type Platillo, type Sesion } from "../tipos";
 import { Avatar, Hoja, Progreso, useAviso } from "../ui/comun";
 import "./cliente.css";
@@ -31,7 +32,8 @@ export default function Mesa() {
   const cargar = async () => {
     try {
       const d = await api<InfoMesa>(`/api/mesas/${qr}`);
-      aplicarMarca(d.marca ?? MARCA_BASE);
+      d.marca = completar(d.marca ?? {});
+      aplicarMarca(d.marca);
       setInfo(d);
       setSesion(d.sesion);
     } catch (e) {
@@ -48,17 +50,17 @@ export default function Mesa() {
       setInfo((i) => i && { ...i, menu: i.menu.map((c) => ({ ...c, platillos: c.platillos.map((p) => (p.id === datos.platillo_id ? { ...p, disponible: datos.disponible } : p)) })) });
     if (tipo === "menu.marca") {
       aplicarMarca(datos);
-      setInfo((i) => i && { ...i, marca: datos });
+      setInfo((i) => i && { ...i, marca: completar(datos) });
     }
     if (tipo === "menu.actualizado") cargar();
   });
 
   if (error) return <Pantalla><div className="vacio"><h1 className="display">Uy.</h1><p className="suave">{error}</p></div></Pantalla>;
   if (!info) return <Pantalla><div className="cargando" aria-label="Cargando" /></Pantalla>;
-  if (!sesion) return <Unirse info={info} qr={qr} alUnirse={setSesion} />;
+  if (!sesion) return <Pantalla marca={info.marca}><Unirse info={info} qr={qr} alUnirse={setSesion} /></Pantalla>;
   if (sesion.estado === "por_autorizar")
     return (
-      <Pantalla>
+      <Pantalla marca={info.marca}>
         <div className="vacio">
           <h1 className="display">Un momento…</h1>
           <p className="suave">Tu mesero está por abrir la {info.marca.textos.palabra_mesa.toLowerCase()}. Esta pantalla se actualiza sola.</p>
@@ -67,7 +69,7 @@ export default function Mesa() {
     );
   if (sesion.estado === "cerrada")
     return (
-      <Pantalla>
+      <Pantalla marca={info.marca}>
         <div className="vacio">
           <h1 className="display">{info.marca.textos.gracias}</h1>
           <p className="suave">La cuenta quedó cerrada.</p>
@@ -76,7 +78,7 @@ export default function Mesa() {
     );
 
   return (
-    <Pantalla>
+    <Pantalla marca={info.marca}>
       {vista === "menu" && <Menu info={info} sesion={sesion} irCarrito={() => setVista("carrito")} />}
       {vista === "carrito" && <Carrito info={info} sesion={sesion} volver={() => setVista("menu")} irPagar={() => setVista("pagar")} aviso={aviso} />}
       {vista === "pagar" && <Pagar info={info} sesion={sesion} volver={() => setVista("carrito")} />}
@@ -84,8 +86,13 @@ export default function Mesa() {
   );
 }
 
-function Pantalla({ children }: { children: React.ReactNode }) {
-  return <main className="cliente">{children}</main>;
+function Pantalla({ children, marca }: { children: React.ReactNode; marca?: Marca }) {
+  return (
+    <main className={`cliente marca-raiz ${marca ? clasesDe(marca) : ""}`}>
+      {marca && <FondoMarca marca={marca} />}
+      {children}
+    </main>
+  );
 }
 
 /* ---------------- Unirse ---------------- */
@@ -165,6 +172,7 @@ function Menu({ info, sesion, irCarrito }: { info: InfoMesa; sesion: Sesion; irC
 
   return (
     <>
+      {info.marca.portada_url && <div className="portada arriba" style={{ backgroundImage: `url("${info.marca.portada_url}")` }} role="img" aria-label={info.restaurante.nombre} />}
       <header className="barra-mesa">
         <span className="pequeno suave negrita">
           {info.marca.textos.palabra_mesa} {sesion.mesa.numero} · {info.restaurante.nombre}
@@ -175,7 +183,8 @@ function Menu({ info, sesion, irCarrito }: { info: InfoMesa; sesion: Sesion; irC
           ))}
         </div>
       </header>
-      <section className="pila" style={{ ["--gap" as string]: "4px" }}>
+      <section className="pila encabezado-menu" style={{ ["--gap" as string]: "4px" }}>
+        {info.marca.logo_url && <img src={info.marca.logo_url} alt={info.restaurante.nombre} className="logo-menu" />}
         <h1 className="display titulo-xl">{info.marca.textos.saludo}</h1>
         <p className="suave">{info.marca.textos.subtitulo}</p>
       </section>
@@ -513,6 +522,7 @@ function Pagar({ info, sesion, volver }: { info: InfoMesa; sesion: Sesion; volve
   if (confirmado)
     return (
       <div className="exito-pago">
+        <Celebracion marca={info.marca} />
         <div className="palomita" aria-hidden>✓</div>
         <h1 className="display titulo-xl">¡Listo!</h1>
         <p className="suave centro">Tu banco confirmó <b className="mono">{pesos(pago!.total_centavos)}</b>.</p>

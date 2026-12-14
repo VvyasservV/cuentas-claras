@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "nombre": "Brasa Nopal",
+  "marca": {
+    "giro": "restaurante",
+    "fuentes": "elegante",
+    "radio": "suave",
+    "colores": {
+      "fondo": "#F5EFE6",
+      "superficie": "#FFFCF7",
+      "tinta": "#1F1A16",
+      "acento": "#B5432A",
+      "sobre_acento": "#FFF7F0",
+      "precio": "#2E5E3A",
+      "titulos": "#1F1A16",
+      "secundario": "#2E5E3A"
+    },
+    "textos": {
+      "saludo": "Bienvenidos a la mesa",
+      "subtitulo": "Cocina mexicana de temporada, hecha al comal y a la brasa.",
+      "palabra_mesa": "Mesa",
+      "gracias": "¡Gracias por venir! Vuelvan pronto."
+    },
+    "propinas": [0, 10, 15, 20],
+    "mostrar_fotos": true,
+    "fondo": { "velo": 88, "desenfoque": 0, "fijo": true, "degradado": false, "patron": "papel" },
+    "animaciones": { "entrada": "cascada", "velocidad": "normal", "tarjetas": "elevar", "boton_carrito": "pulso", "fondo": "ninguna", "celebrar_pago": "confeti", "emoji_celebracion": "🌮" },
+    "diseno": { "tarjetas": "lista", "foto_forma": "cuadrada", "foto_lado": "izquierda", "densidad": "normal", "sombra": "suave", "borde": true, "tamano_texto": 100, "alinear_titulos": "izquierda", "mayusculas_titulos": false, "categorias": "pastillas", "mostrar_descripciones": true }
+  },
+  "portada": "portada",
+  "logo": null,
+  "menu": [
+    { "categoria": "Para empezar", "platillos": [
+      ["guacamole", "Guacamole de molcajete", "Aguacate Hass, chile serrano, cebolla morada y cilantro. Con totopos de maíz azul.", 16500],
+      ["esquites", "Esquites de la casa", "Elote tierno, mayonesa de chipotle, queso Cotija y chile piquín.", 9500],
+      ["queso", "Queso fundido con chorizo", "Queso Chihuahua gratinado con chorizo de Toluca y tortillas de harina.", 15500],
+      ["tostadas", "Tostadas de atún", "Atún fresco, mayonesa de chipotle, aguacate y poro frito. Dos piezas.", 18900]
+    ]},
+    { "categoria": "Tacos", "platillos": [
+      ["pastor", "Tacos al pastor", "Cerdo marinado en achiote al trompo, piña asada, cebolla y cilantro. Tres piezas.", 13500],
+      ["arrachera", "Tacos de arrachera", "Arrachera a la brasa, guacamole y salsa de molcajete. Tres piezas.", 16500],
+      ["cochinita", "Tacos de cochinita pibil", "Cochinita cocida en hoja de plátano con cebolla morada encurtida. Tres piezas.", 12900],
+      ["coliflor", "Tacos de coliflor rostizada", "Coliflor al carbón, salsa macha y cacahuate. Opción vegetariana.", 11900]
+    ]},
+    { "categoria": "Platos fuertes", "platillos": [
+      ["mole", "Enchiladas de mole poblano", "Rellenas de pollo, bañadas en mole de la casa con ajonjolí y arroz rojo.", 24500],
+      ["chiles", "Chile relleno de queso", "Chile poblano capeado relleno de queso Oaxaca, en caldillo de jitomate.", 21500],
+      ["pescado", "Pescado a la talla", "Filete de huachinango con adobos rojo y verde, a la brasa. Con tortillas.", 34500],
+      ["costilla", "Costilla en salsa de chile pasilla", "Costilla de res cocinada 8 horas con frijoles de la olla.", 38900]
+    ]},
+    { "categoria": "Postres", "platillos": [
+      ["churros", "Churros con chocolate", "Recién hechos, con azúcar y canela, y chocolate de Oaxaca para sopear.", 11500],
+      ["flan", "Flan de cajeta", "Flan casero de vainilla con cajeta de Celaya y nuez.", 9900],
+      ["pastel", "Pastel de elote", "Tibio, con helado de vainilla y salsa de piloncillo.", 10900]
+    ]},
+    { "categoria": "Bebidas", "platillos": [
+      ["horchata", "Agua de horchata", "De arroz con canela. Vaso de 500 ml.", 5500],
+      ["jamaica", "Agua de jamaica", "Flor de jamaica natural, poca azúcar. Vaso de 500 ml.", 5500],
+      ["margarita", "Margarita de tamarindo", "Tequila blanco, tamarindo natural y escarchado de chile.", 14500],
+      ["cerveza", "Cerveza artesanal", "Pregunta por la de temporada. 355 ml.", 9500],
+      ["cafe", "Café de olla", "Con piloncillo y canela.", 4900]
+    ]},
+    { "categoria": "Prueba de pago", "platillos": [
+      ["prueba", "Prueba CoDi de $1", "Para probar un cobro real con CoDi sin gastar. Puedes ocultar esta categoría en el panel.", 100]
+    ]}
+  ]
+}
