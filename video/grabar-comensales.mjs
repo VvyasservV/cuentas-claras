@@ -42,7 +42,9 @@ const toques = () => {
 };
 
 async function celular(nombre, x) {
-  const navegador = await chromium.launch({ headless: HEADLESS, slowMo: 70, args: [`--window-position=${x},0`, `--window-size=${TEL.width + 20},${TEL.height + 90}`] });
+  // Luis va sin ventana: solo Ana necesita verse para escanear el QR
+  const sinVentana = HEADLESS || (nombre === "luis" && process.env.LUIS_CON_VENTANA !== "1");
+  const navegador = await chromium.launch({ headless: sinVentana, slowMo: 70, args: [`--window-position=${x},0`, `--window-size=${TEL.width + 20},${TEL.height + 90}`] });
   const ctx = await navegador.newContext({
     viewport: TEL, isMobile: true, hasTouch: true, locale: "es-MX",
     recordVideo: { dir: `${SALIDA}/${nombre}`, size: TEL },
@@ -68,7 +70,7 @@ async function platillo(p, nombre) {
 async function agregar(p) { await p.getByRole("button", { name: /^Agregar ·/ }).click(); await pausa(1200); }
 
 // 1. Ana escanea el QR de la mesa
-marca("abre_ana", "Ana escanea el QR de la Mesa 1: sin descargar nada");
+marca("abre_ana", "Ana escanea el QR de su mesa: sin descargar nada");
 await ana.goto(`${BASE}/mesa/${MESA}`, { waitUntil: "networkidle" });
 await pausa(2500);
 await escribir(ana, 'input[placeholder="Tu nombre o apodo"]', "Ana");
