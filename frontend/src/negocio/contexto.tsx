@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { api } from "../api";
 import * as impresora from "../impresion/impresora";
 import type { Impresion } from "../impresion/tickets";
-import { MARCA_BASE, type Marca } from "../tema";
+import { completar, type Marca } from "../tema";
 
 export type Yo = { id: string; nombre: string; rol: "dueno" | "mesero" | "cocina"; restaurante_id: string };
 export type Config = { restaurante: { nombre: string; slug: string }; marca: Marca; impresion: Impresion; ajustes: Record<string, unknown> };
@@ -28,7 +28,7 @@ export function ProveedorNegocio({ yo, children }: { yo: Yo; children: ReactNode
   }, []);
   if (!config) return <div className="cargando-negocio" />;
   return (
-    <Contexto.Provider value={{ yo, config: { ...config, marca: config.marca ?? MARCA_BASE }, recargar, impresora: estado, setImpresora: setEstado }}>
+    <Contexto.Provider value={{ yo, config: { ...config, marca: completar(config.marca ?? {}) }, recargar, impresora: estado, setImpresora: setEstado }}>
       {children}
     </Contexto.Provider>
   );

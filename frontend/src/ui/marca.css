@@ -1,0 +1,107 @@
+/* Personalización del menú del comensal. Todo cuelga de .marca-raiz (el menú real y la
+   vista previa del panel), con las clases que arma clasesDe() en tema.ts. */
+
+.marca-raiz { position: relative; isolation: isolate; font-size: calc(16px * var(--escala-texto, 1)); }
+.marca-raiz .display, .marca-raiz .titulo-seccion, .marca-raiz .titulo-xl { color: var(--titulos, var(--tinta)); }
+.marca-raiz .platillo .mono.negrita { color: var(--precio, var(--tinta)); }
+.marca-raiz .platillo { border: var(--borde-tarjeta); box-shadow: var(--sombra-tarjeta); padding: var(--pad-tarjeta, 12px); }
+.marca-raiz .seccion > .pila { gap: var(--gap-tarjetas, 14px); }
+.marca-raiz .mesa-numero { background: color-mix(in oklab, var(--secundario) 16%, var(--superficie)); color: var(--secundario); }
+
+/* --- Fondo --- */
+.fondo-marca { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.fondo-marca.desplaza { position: absolute; }
+.fondo-marca.contenido { position: absolute; border-radius: inherit; }
+.fondo-marca > * { position: absolute; inset: 0; }
+.fondo-imagen { background-size: cover; background-position: center; transform: scale(1.06); }
+.fondo-velo { background: var(--fondo); }
+.fondo-degradado { background: linear-gradient(160deg, color-mix(in oklab, var(--acento) 22%, transparent), transparent 55%, color-mix(in oklab, var(--secundario) 18%, transparent)); }
+.fondo-patron { opacity: 0.5; }
+.patron-puntos { background-image: radial-gradient(color-mix(in oklab, var(--tinta) 18%, transparent) 1.2px, transparent 1.4px); background-size: 18px 18px; }
+.patron-lineas { background-image: repeating-linear-gradient(45deg, color-mix(in oklab, var(--tinta) 9%, transparent) 0 1px, transparent 1px 14px); }
+.patron-cuadricula { background-image: linear-gradient(color-mix(in oklab, var(--tinta) 8%, transparent) 1px, transparent 1px), linear-gradient(90deg, color-mix(in oklab, var(--tinta) 8%, transparent) 1px, transparent 1px); background-size: 24px 24px; }
+.patron-papel { background-image: radial-gradient(color-mix(in oklab, var(--tinta) 10%, transparent) 0.6px, transparent 0.8px), radial-gradient(color-mix(in oklab, var(--tinta) 6%, transparent) 0.6px, transparent 0.8px); background-size: 7px 7px, 11px 11px; background-position: 0 0, 3px 5px; }
+.fondo-vivo { background: linear-gradient(120deg, color-mix(in oklab, var(--acento) 26%, transparent), color-mix(in oklab, var(--secundario) 22%, transparent), transparent, color-mix(in oklab, var(--acento) 18%, transparent)); background-size: 300% 300%; animation: fondo-vivo calc(14s * var(--vel, 1)) ease-in-out infinite alternate; }
+@keyframes fondo-vivo { from { background-position: 0% 30%; } to { background-position: 100% 70%; } }
+.fondo-particulas i { position: absolute; bottom: -60px; border-radius: 999px; background: color-mix(in oklab, var(--acento) 22%, transparent); animation: subir-particula linear infinite; }
+.fondo-particulas.destellos i { background: var(--secundario); box-shadow: 0 0 10px var(--secundario); opacity: 0.7; }
+@keyframes subir-particula { from { transform: translateY(0) scale(0.8); opacity: 0; } 15% { opacity: 1; } to { transform: translateY(-115vh) scale(1.1); opacity: 0; } }
+.fondo-marca.contenido .fondo-particulas i { animation-name: subir-particula-caja; }
+@keyframes subir-particula-caja { from { transform: translateY(0); opacity: 0; } 15% { opacity: 1; } to { transform: translateY(-700px); opacity: 0; } }
+
+/* --- Portada --- */
+.portada { margin: 0 -20px; height: clamp(150px, 42vw, 230px); background-size: cover; background-position: center; position: relative; }
+.portada::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to bottom, transparent 45%, var(--fondo)); }
+.marca-raiz .logo-menu { max-height: 48px; width: auto; align-self: flex-start; }
+.titulos-centro .logo-menu { align-self: center; }
+
+/* --- Títulos y categorías --- */
+.titulos-centro .encabezado-menu, .titulos-centro .titulo-seccion { text-align: center; }
+.titulos-mayus .titulo-seccion, .titulos-mayus .encabezado-menu .display { text-transform: uppercase; letter-spacing: 0.04em; }
+.cats-subrayado .categorias .chip { background: transparent; border-color: transparent; border-radius: 0; border-bottom: 2px solid transparent; color: var(--tinta-suave); }
+.cats-subrayado .categorias .chip[aria-pressed="true"] { color: var(--acento); border-bottom-color: var(--acento); background: transparent; }
+.cats-pastillas .categorias .chip[aria-pressed="true"] { background: var(--acento); border-color: var(--acento); color: var(--sobre-acento); }
+.sin-descripciones .platillo-texto > .pequeno { display: none; }
+
+/* --- Forma de las tarjetas --- */
+.foto-redonda .platillo-foto { border-radius: 999px; }
+.foto-ancha .platillo-foto { width: 120px; height: 86px; }
+.foto-lado-derecha .platillo { flex-direction: row-reverse; }
+.dis-compacta .platillo-foto { width: 60px; height: 60px; font-size: 28px; }
+.dis-compacta .mas { width: 28px; height: 28px; font-size: 18px; }
+.dis-cuadricula .seccion > .pila { display: grid; grid-template-columns: 1fr 1fr; }
+.dis-cuadricula .platillo, .dis-grande .platillo { flex-direction: column; }
+.dis-cuadricula .platillo-foto, .dis-grande .platillo-foto { width: 100%; height: auto; aspect-ratio: 4 / 3; border-radius: calc(var(--radio-tarjeta) - 6px); }
+.dis-grande .platillo-foto { aspect-ratio: 16 / 10; }
+.dis-cuadricula .platillo-foto.inicial { font-size: 48px; }
+.dis-grande .platillo-foto.inicial { font-size: 64px; }
+.dis-cuadricula.foto-redonda .platillo-foto, .dis-grande.foto-redonda .platillo-foto { border-radius: calc(var(--radio-tarjeta) - 6px); }
+
+/* --- Animaciones de entrada (las tarjetas aparecen al cargar) --- */
+.entrada-suave .platillo, .entrada-suave .encabezado-menu { animation: cc-aparecer calc(0.5s * var(--vel, 1)) var(--ease) both; }
+.entrada-deslizar .platillo { animation: cc-deslizar calc(0.55s * var(--vel, 1)) var(--ease) both; }
+.entrada-escala .platillo { animation: cc-escala calc(0.45s * var(--vel, 1)) var(--ease) both; }
+.entrada-rebote .platillo { animation: cc-rebote calc(0.7s * var(--vel, 1)) cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+.entrada-cascada .platillo { animation: cc-deslizar calc(0.5s * var(--vel, 1)) var(--ease) both; }
+.entrada-cascada .platillo:nth-child(2) { animation-delay: calc(0.07s * var(--vel, 1)); }
+.entrada-cascada .platillo:nth-child(3) { animation-delay: calc(0.14s * var(--vel, 1)); }
+.entrada-cascada .platillo:nth-child(4) { animation-delay: calc(0.21s * var(--vel, 1)); }
+.entrada-cascada .platillo:nth-child(5) { animation-delay: calc(0.28s * var(--vel, 1)); }
+.entrada-cascada .platillo:nth-child(n + 6) { animation-delay: calc(0.35s * var(--vel, 1)); }
+@keyframes cc-aparecer { from { opacity: 0; transform: translateY(6px); } }
+@keyframes cc-deslizar { from { opacity: 0; transform: translateX(-18px); } }
+@keyframes cc-escala { from { opacity: 0; transform: scale(0.94); } }
+@keyframes cc-rebote { from { opacity: 0; transform: translateY(24px) scale(0.96); } }
+
+/* --- Al pasar o tocar una tarjeta --- */
+.marca-raiz .platillo { transition: transform calc(0.2s * var(--vel, 1)) var(--ease), box-shadow calc(0.25s * var(--vel, 1)); }
+.hover-ninguna .platillo:hover { box-shadow: var(--sombra-tarjeta); }
+.hover-elevar .platillo:not(:disabled):hover { transform: translateY(-3px); box-shadow: var(--sombra); }
+.hover-brillo .platillo { position: relative; overflow: hidden; }
+.hover-brillo .platillo::after { content: ""; position: absolute; inset: 0; background: linear-gradient(110deg, transparent 30%, color-mix(in oklab, white 35%, transparent) 50%, transparent 70%); transform: translateX(-120%); pointer-events: none; }
+.hover-brillo .platillo:not(:disabled):hover::after { transform: translateX(120%); transition: transform calc(0.8s * var(--vel, 1)) var(--ease); }
+.hover-inclinar .platillo:not(:disabled):hover { transform: perspective(600px) rotateX(3deg) rotateY(-3deg) translateY(-2px); box-shadow: var(--sombra); }
+
+/* --- Botón del carrito --- */
+.carrito-pulso .carrito-flotante { animation: subir 0.35s var(--ease), cc-pulso calc(2.2s * var(--vel, 1)) ease-in-out 0.4s infinite; }
+.carrito-flotar .carrito-flotante { animation: subir 0.35s var(--ease), cc-flotar calc(3s * var(--vel, 1)) ease-in-out 0.4s infinite; }
+.carrito-brillo .carrito-flotante { overflow: hidden; }
+.carrito-brillo .carrito-flotante::after { content: ""; position: absolute; inset: 0; background: linear-gradient(110deg, transparent 35%, color-mix(in oklab, white 40%, transparent) 50%, transparent 65%); animation: cc-barrido calc(2.8s * var(--vel, 1)) ease-in-out infinite; }
+@keyframes cc-pulso { 50% { box-shadow: 0 0 0 10px color-mix(in oklab, var(--acento) 18%, transparent), 0 14px 30px -12px color-mix(in oklab, var(--acento) 70%, transparent); } }
+@keyframes cc-flotar { 50% { transform: translateX(-50%) translateY(-5px); } }
+@keyframes cc-barrido { from { transform: translateX(-120%); } 60%, to { transform: translateX(120%); } }
+
+/* --- Celebración al pagar --- */
+.celebracion { position: fixed; inset: 0; pointer-events: none; z-index: 70; overflow: hidden; }
+.celebracion i, .celebracion span { position: absolute; top: -40px; animation: cc-caer 2.8s cubic-bezier(0.25, 0.6, 0.4, 1) both; }
+.celebracion.confeti i { width: 9px; height: 14px; border-radius: 2px; }
+.celebracion.chispas i { width: 6px; height: 6px; border-radius: 999px; top: 60%; animation-name: cc-chispa; animation-duration: 1.4s; }
+.celebracion.emoji span { font-size: 30px; }
+@keyframes cc-caer { to { transform: translate(var(--deriva), 110vh) rotate(var(--giro)); } }
+@keyframes cc-chispa { from { transform: scale(0.4); opacity: 1; } to { transform: translate(var(--deriva), calc(-40vh + var(--deriva))) scale(1.2); opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .fondo-vivo, .fondo-particulas, .celebracion { display: none; }
+}
+.portada.arriba { margin-top: calc(-16px - env(safe-area-inset-top)); margin-bottom: -64px; }
+.portada.arriba + .barra-mesa { position: relative; z-index: 1; }

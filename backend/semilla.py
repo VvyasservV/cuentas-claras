@@ -42,8 +42,10 @@ async def main() -> None:
     cfg = config.cargar()
     db.iniciar(cfg.database_url, cfg.db_schema)
     async with db.fabrica()() as s:
-        if await s.scalar(select(Restaurante).where(Restaurante.slug == "demo")):
-            print("Ya hay datos de demo; no hago nada.")
+        existente = await s.scalar(select(Restaurante).where(Restaurante.slug == "demo"))
+        if existente:
+            await _restaurante_demo(s, existente)
+            print("Ya hay datos de demo.")
             return
         r = Restaurante(nombre="La Mesa de Demo", slug="demo", apertura_sesion="cliente")
         s.add(r)
@@ -61,12 +63,25 @@ async def main() -> None:
             await s.flush()
             for i, (pn, desc, precio) in enumerate(platillos):
                 s.add(Platillo(restaurante_id=r.id, categoria_id=c.id, nombre=pn, descripcion=desc, precio_centavos=precio, orden=i))
+        await s.flush()
+        await _restaurante_demo(s, r)
         await s.commit()
         print("Listo. Accesos (guárdalos, no se vuelven a mostrar):")
         for rol, clave in claves.items():
             fija = bool(os.environ.get(f"DEMO_CLAVE_{rol.upper()}"))
             print(f"  {rol}@demo.local  {'(la de DEMO_CLAVE_' + rol.upper() + ')' if fija else clave}")
     await db.cerrar()
+
+
+async def _restaurante_demo(s, r: Restaurante) -> None:
+    """Con DEMO_RESTAURANTE=1 carga el restaurante ficticio del video (una vez por versión)."""
+    if os.environ.get("DEMO_RESTAURANTE") != "1":
+        return
+    from demo import cargar
+
+    if await cargar.aplicar(s, r):
+        await s.commit()
+        print("Restaurante de demo cargado:", cargar.datos()["nombre"])
 
 
 if __name__ == "__main__":

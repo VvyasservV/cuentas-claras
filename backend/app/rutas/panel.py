@@ -8,7 +8,7 @@ import uuid
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field, HttpUrl
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -117,7 +117,7 @@ class NuevoPlatillo(BaseModel):
     nombre: str = Field(min_length=1, max_length=120)
     descripcion: str = Field(default="", max_length=500)
     precio_centavos: int = Field(gt=0, le=10_000_000)
-    foto_url: HttpUrl | None = None
+    foto_url: marcas.UrlImagen | None = None
     orden: int = 0
 
 
@@ -126,7 +126,7 @@ class EditarPlatillo(BaseModel):
     nombre: str | None = Field(default=None, min_length=1, max_length=120)
     descripcion: str | None = Field(default=None, max_length=500)
     precio_centavos: int | None = Field(default=None, gt=0, le=10_000_000)
-    foto_url: HttpUrl | None = None
+    foto_url: marcas.UrlImagen | None = None
     orden: int | None = None
     disponible: bool | None = None
     archivado: bool | None = None
@@ -196,7 +196,7 @@ async def crear_platillo(datos: NuevoPlatillo, staff: UsuarioStaff = Depends(due
         nombre=datos.nombre.strip(),
         descripcion=datos.descripcion.strip(),
         precio_centavos=datos.precio_centavos,
-        foto_url=str(datos.foto_url) if datos.foto_url else None,
+        foto_url=datos.foto_url,
         orden=datos.orden,
     )
     db.add(p)

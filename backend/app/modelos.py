@@ -7,6 +7,7 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import (
+    LargeBinary,
     BigInteger,
     Boolean,
     CheckConstraint,
@@ -418,3 +419,20 @@ class Auditoria(Base):
     antes: Mapped[dict | None] = mapped_column(JSONB)
     despues: Mapped[dict | None] = mapped_column(JSONB)
     creado_en: Mapped[datetime] = _ahora()
+
+
+class Imagen(Base):
+    """Fotos de platillos, fondo, portada y logo. Van en la base porque el disco de Render
+    gratis se borra en cada despliegue; el navegador las comprime antes de subirlas."""
+
+    __tablename__ = "imagen"
+    __table_args__ = (
+        CheckConstraint("octet_length(datos) <= 1572864", name="ck_imagen_tamano"),
+        CheckConstraint("mime in ('image/webp','image/jpeg','image/png')", name="ck_imagen_mime"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    restaurante_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("restaurante.id"), index=True)
+    mime: Mapped[str] = mapped_column(String(20))
+    datos: Mapped[bytes] = mapped_column(LargeBinary)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
