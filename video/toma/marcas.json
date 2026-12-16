@@ -1,0 +1,86 @@
+{
+  "base": "https://cuentas-claras-8s2h.onrender.com",
+  "pagado": true,
+  "marcas": [
+    {
+      "n": "inicio_ana",
+      "s": 0.87,
+      "nota": ""
+    },
+    {
+      "n": "inicio_luis",
+      "s": 1.09,
+      "nota": ""
+    },
+    {
+      "n": "abre_ana",
+      "s": 1.11,
+      "nota": "Ana escanea el QR de su mesa: sin descargar nada"
+    },
+    {
+      "n": "abre_luis",
+      "s": 8.58,
+      "nota": "Luis escanea el mismo QR y entra a la misma mesa"
+    },
+    {
+      "n": "menu",
+      "s": 15.01,
+      "nota": "El menú es del restaurante: fotos, colores y animaciones los elige el dueño"
+    },
+    {
+      "n": "compartido",
+      "s": 22.98,
+      "nota": "Ana pide un guacamole para compartir con Luis"
+    },
+    {
+      "n": "carrito_vivo",
+      "s": 31.34,
+      "nota": "El carrito es de toda la mesa y se actualiza en vivo en cada celular"
+    },
+    {
+      "n": "enviar",
+      "s": 46.06,
+      "nota": "Cuando están listos, la ronda se manda directo a cocina"
+    },
+    {
+      "n": "ronda_enviada",
+      "s": 49.86,
+      "nota": ""
+    },
+    {
+      "n": "pagar",
+      "s": 49.86,
+      "nota": "Cada quien paga lo suyo: sus platillos, partes iguales o la cantidad que quiera"
+    },
+    {
+      "n": "un_peso",
+      "s": 56.85,
+      "nota": "Para la demo Ana paga $1 real con \"Otra cantidad\""
+    },
+    {
+      "n": "qr",
+      "s": 61.75,
+      "nota": "QR CoDi real generado con la API de pey. Lo escaneamos con la app del banco"
+    },
+    {
+      "n": "esperando_pago",
+      "s": 61.75,
+      "nota": ""
+    },
+    {
+      "n": "pago_recibido",
+      "s": 86.2,
+      "nota": "¡Pagado! pey avisa por webhook y la cuenta de la mesa se actualiza sola"
+    },
+    {
+      "n": "luis_ve",
+      "s": 91.21,
+      "nota": "En el celular de Luis ya aparece lo que pagó Ana y lo que falta"
+    },
+    {
+      "n": "fin",
+      "s": 99.49,
+      "nota": ""
+    }
+  ]
+}
