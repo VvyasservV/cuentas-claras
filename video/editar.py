@@ -129,7 +129,7 @@ def main():
         clip_restaurante("03-cocina", dr, mr, "cocina", "mesero"),
         clip_celulares("04-pagar", mc, a4, b4, notas_de(dc, a4, b4)),
         clip_celulares("05-pagado", mc, a5, b5, [(0.9, "¡Pagado! pey avisa por webhook y la cuenta de la mesa se actualiza sola")] + notas_de(dc, pago + 0.5, b5, pago + 0.5 - a5)),
-        clip_restaurante("06-mesero", dr, mr, "mesero", "pagos"),
+        clip_restaurante("06-mesero", dr, mr, "mesero", "fin_mesero"),
         clip_tarjeta("07-cierre", RAIZ / "tarjetas/cierre.png", 5.5),
     ]
     total = unir(clips, FINAL / "cuentas-claras-demo.mp4")

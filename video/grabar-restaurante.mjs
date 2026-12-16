@@ -74,7 +74,7 @@ await page.goto(BASE + "/negocio/mesas", { waitUntil: "networkidle" });
 await pausa(1500);
 marca("mesero", "El mesero ve todas sus mesas y cuánto falta por cobrar");
 await pausa(1500);
-await tocar(page.locator("button.mesa-tarjeta", { hasText: "1" }).first());
+await tocar(page.locator("button.mesa-tarjeta", { hasText: new RegExp("^\\s*" + (process.env.MESA_NUM || "1") + "(?!\\d)") }).first());
 await pausa(2000);
 const entregar = page.getByRole("button", { name: "Marcar como entregada" });
 if (await entregar.count()) { await tocar(entregar); await pausa(1500); }
@@ -93,6 +93,7 @@ await pausa(2200);
 marca("mesero_cierra", "Con la cuenta en cero, la mesa se cierra");
 await tocar(det.getByRole("button", { name: "Cerrar mesa" }));
 await pausa(2500);
+marca("fin_mesero");
 
 // 4. Pagos del dueño
 await entrar("dueno");
