@@ -10,25 +10,32 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import httpx
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.modelos import Comensal, IncidenciaCobro, Mesa, MovimientoSaldo, Pago, Restaurante, SesionMesa, WebhookRecibido
 from app.servicios import pagos, sesiones
-from app.servicios.cobros import FabricaPey, _avisar, _cerrar
+from app.servicios.cobros import FabricaPey, _avisar, _cerrar, marcar_llave
 from app.servicios.consumo import MARGEN_CREANDO
 from app.servicios.pagos import ErrorPago
-from app.servicios.pey import PeyError, a_centavos
+from app.servicios.pey import PeyError, a_centavos, es_llave, es_pasajero
 
 log = logging.getLogger("cuentas.conciliacion")
 
 EVENTOS_PAGO = ("codi.qr.payment_received", "codi.pn.payment_received")
 SISTEMA = sesiones.Actor("sistema")
+# Barrido: cuántos cobros por vuelta, cuántos a la vez y cuánto dura el turno de cada uno.
+COBROS_POR_VUELTA = 40
+CONSULTAS_A_LA_VEZ = 5
+TURNO = timedelta(minutes=5)
+ESPERA_MIN, ESPERA_MAX = timedelta(minutes=1), timedelta(minutes=10)
+MAX_RECHAZOS = 5
+SIN_RESPUESTA_MAX = timedelta(days=1)
 ERRORES_PEY = (PeyError, httpx.TimeoutException, httpx.TransportError)
 
 
@@ -60,6 +67,14 @@ async def _buscar_pago(db: AsyncSession, restaurante_id: uuid.UUID, tx: dict[str
     return await db.scalar(select(Pago).where(Pago.restaurante_id == restaurante_id, or_(*condiciones)).limit(1))
 
 
+def _monto(tx: dict[str, Any]) -> int | None:
+    """Centavos que reporta pey, o None si el monto no se entiende."""
+    try:
+        return a_centavos(tx.get("amount", 0))
+    except (ArithmeticError, ValueError):
+        return None
+
+
 async def _incidencia(db: AsyncSession, restaurante_id: uuid.UUID, tx: dict[str, Any], codi_id: str | None, sesion_id: uuid.UUID | None = None) -> None:
     await db.execute(
         insert(IncidenciaCobro)
@@ -68,7 +83,7 @@ async def _incidencia(db: AsyncSession, restaurante_id: uuid.UUID, tx: dict[str,
             restaurante_id=restaurante_id,
             transaccion_id=str(tx["id"]),
             pey_cobro_id=codi_id,
-            monto_centavos=a_centavos(tx.get("amount", 0)),
+            monto_centavos=_monto(tx),
             moneda=tx.get("currency"),
             payload=tx,
             estado="abierta",
@@ -80,7 +95,9 @@ async def _incidencia(db: AsyncSession, restaurante_id: uuid.UUID, tx: dict[str,
 
 async def aplicar_transaccion(db: AsyncSession, restaurante_id: uuid.UUID, tx: dict[str, Any], codi_id: str | None) -> str:
     """Aplica una transacción PAID ya verificada con pey. Idempotente por transactionId."""
-    tx_id = str(tx["id"])
+    tx_id = str(tx.get("id") or "").strip()
+    if not tx_id:
+        raise ValueError("pey mandó una transacción sin id")
     if await db.scalar(select(Pago.id).where(Pago.pey_transaccion_id == tx_id)):
         return "duplicado"
     if await db.scalar(select(IncidenciaCobro.id).where(IncidenciaCobro.transaccion_id == tx_id)):
@@ -89,11 +106,20 @@ async def aplicar_transaccion(db: AsyncSession, restaurante_id: uuid.UUID, tx: d
     if pago is None:
         await _incidencia(db, restaurante_id, tx, codi_id)
         return "incidencia"
+    if pago.estado == "en_revision" and pago.pey_transaccion_id is None:
+        # Se mandó a revisión sin evidencia y ahora sí apareció el dinero: queda con el mismo pago.
+        _, pago = await pagos._bloquear_pago(db, pago.id)
+        if pago.estado == "en_revision" and pago.pey_transaccion_id is None:
+            pago.pey_transaccion_id = tx_id
+            pago.motivo = "pey ya reporta este pago; falta que lo confirmes"
+            pago.resolucion = {"transaccion": tx}
+            await db.flush()
+            return "en_revision"
     if pago.estado in ("pagado", "en_revision"):
         # Otra transacción para un pago ya resuelto (lo pagaron dos veces): dinero sin pago.
         await _incidencia(db, restaurante_id, tx, codi_id, pago.sesion_id)
         return "incidencia"
-    monto_ok = a_centavos(tx.get("amount", 0)) == pago.total_centavos and (tx.get("currency") or "MXN") == "MXN"
+    monto_ok = _monto(tx) == pago.total_centavos and (tx.get("currency") or "MXN") == "MXN"
     if not monto_ok:
         if pago.estado == "pendiente":
             await pagos.liberar(db, pago.id, "en_revision", f"pey reporta {tx.get('amount')} {tx.get('currency')}, no el monto del pago", SISTEMA)
@@ -157,57 +183,155 @@ async def procesar_webhook(
     return resultado
 
 
-async def barrer(fabrica: async_sessionmaker[AsyncSession], pey_de: FabricaPey) -> dict[str, int]:
-    """Se corre cada minuto. Es la conciliación principal; leer una sesión nunca llama a pey."""
-    cuenta = {"atorados": 0, "expirados": 0, "pagados": 0, "sin_respuesta": 0}
+def _espera(vencido_hace: timedelta) -> timedelta:
+    """Entre más tiempo lleva vencido un cobro, más se espera para volver a preguntar."""
+    return min(max(vencido_hace / 4, ESPERA_MIN), ESPERA_MAX)
+
+
+async def _tomar_turno(fabrica: async_sessionmaker[AsyncSession]) -> list[tuple[uuid.UUID, uuid.UUID, str]]:
+    """Aparta los cobros vencidos que ya toca consultar.
+
+    El turno se guarda en la fila, no en un candado: dos servidores no consultan el mismo cobro, no
+    se retiene una conexión mientras pey contesta y, si el servidor se cae, el turno vence solo.
+    """
     ahora = _ahora()
     async with fabrica() as db:
-        atorados = list(await db.scalars(select(Pago.id).where(Pago.estado == "creando_cobro", Pago.creado_en < ahora - MARGEN_CREANDO)))
-        vencidos = list(await db.execute(select(Pago.id, Pago.restaurante_id, Pago.pey_cobro_id).where(Pago.estado == "pendiente", Pago.expira_en < ahora)))
+        elegidos = (
+            select(Pago.id)
+            .where(Pago.estado == "pendiente", Pago.expira_en < ahora, or_(Pago.proximo_intento_en.is_(None), Pago.proximo_intento_en <= ahora))
+            .order_by(Pago.proximo_intento_en.asc().nulls_first(), Pago.expira_en)
+            .limit(COBROS_POR_VUELTA)
+            .with_for_update(skip_locked=True)
+        )
+        filas = await db.execute(
+            update(Pago)
+            .where(Pago.id.in_(elegidos.scalar_subquery()))
+            .values(proximo_intento_en=ahora + TURNO)
+            .returning(Pago.id, Pago.restaurante_id, Pago.pey_cobro_id)
+            .execution_options(synchronize_session=False)
+        )
+        turno = [tuple(f) for f in filas]
+        await db.commit()
+    return turno
+
+
+async def _posponer(fabrica: async_sessionmaker[AsyncSession], pago_id: uuid.UUID, motivo: str, *, rechazo: bool = False, llave: bool = False) -> str:
+    """El cobro sigue sin resolverse: le da otro turno o, si ya no se va a arreglar solo, lo pasa al dueño.
+
+    - rechazo: pey contestó algo que no cambia con esperar (no conoce el QR, respuesta que no se entiende).
+    - llave: el problema es la conexión del restaurante; el cobro espera a que la cambien.
+    - si no, fue pasajero (red, límite de llamadas o falla de pey) y se reintenta hasta por un día.
+    """
+    async with fabrica() as db:
+        _, pago = await pagos._bloquear_pago(db, pago_id)
+        if pago.estado != "pendiente":  # lo resolvió el webhook, alguien lo canceló...
+            return "resuelto"
+        ahora = _ahora()
+        vencido_hace = ahora - pago.expira_en
+        pago.revisado_en = ahora
+        pago.proximo_intento_en = ahora + _espera(vencido_hace)
+        if rechazo:
+            pago.consultas_rechazadas += 1
+        if llave:
+            await marcar_llave(db, pago.restaurante_id, rechazada=True)
+        rendirse = pago.consultas_rechazadas >= MAX_RECHAZOS if rechazo else not llave and vencido_hace > SIN_RESPUESTA_MAX
+        if rendirse:
+            await pagos.liberar(db, pago.id, "en_revision", motivo, SISTEMA)
+            await _avisar(db, pago.sesion_id)
+        await db.commit()
+    return "en_revision" if rendirse else "sin_respuesta"
+
+
+async def _aplicar_pagadas(fabrica: async_sessionmaker[AsyncSession], restaurante_id: uuid.UUID, idc: str, pagadas: list[dict[str, Any]]) -> set[str]:
+    """Cada transacción en su propio commit: si una falla, las demás quedan registradas."""
+    resultados = set()
+    for tx in pagadas:
+        try:
+            async with fabrica() as db:
+                resultados.add(await aplicar_transaccion(db, restaurante_id, tx, idc))
+                await db.commit()
+        except Exception:  # noqa: BLE001 - el cobro queda pendiente y pasa por _posponer
+            log.exception("barrido: no se pudo aplicar una transacción del cobro %s", idc)
+    return resultados
+
+
+async def _revisar_vencido(fabrica: async_sessionmaker[AsyncSession], pey_de: FabricaPey, pago_id: uuid.UUID, restaurante_id: uuid.UUID, idc: str) -> str:
+    """QR vencido: antes de marcarlo expirado se pregunta a pey si alguien lo pagó."""
+    async with fabrica() as db:
+        restaurante = await db.get(Restaurante, restaurante_id)
+    try:
+        cliente = pey_de(restaurante)
+    except ErrorPago as e:
+        return await _posponer(fabrica, pago_id, e.mensaje, llave=True)
+    try:
+        transacciones = await cliente.transacciones_qr(idc)
+        pagadas = [t for t in transacciones if str(t.get("status", "")).upper() == "PAID"]
+    except ERRORES_PEY as e:
+        log.warning("barrido: no se pudo consultar %s: %s", pago_id, e)
+        if es_llave(e):
+            return await _posponer(fabrica, pago_id, "pey rechaza la llave del restaurante", llave=True)
+        if es_pasajero(e):
+            return await _posponer(fabrica, pago_id, "pey lleva más de un día sin responder por este cobro")
+        return await _posponer(fabrica, pago_id, f"pey no reconoce este cobro ({e.status} {e.tipo})", rechazo=True)
+    except Exception:  # noqa: BLE001 - una respuesta inesperada no debe detener a los demás cobros
+        log.exception("barrido: respuesta inesperada de pey para %s", pago_id)
+        return await _posponer(fabrica, pago_id, "pey respondió algo que no se entiende", rechazo=True)
+    finally:
+        await _cerrar(cliente)
+
+    async with fabrica() as db:
+        await marcar_llave(db, restaurante_id, rechazada=False)
+        await db.commit()
+    if pagadas:
+        resultados = await _aplicar_pagadas(fabrica, restaurante_id, idc, pagadas)
+        # Si con todo y transacciones sigue pendiente, algo no se pudo aplicar y no debe quedarse callado.
+        pendiente = await _posponer(fabrica, pago_id, "pey reporta un pago que no se pudo registrar", rechazo=True)
+        if "pagado" in resultados:
+            return "pagados"
+        return "en_revision" if "en_revision" in resultados else pendiente
+    async with fabrica() as db:
+        try:
+            pago = await pagos.liberar(db, pago_id, "expirado", "venció sin pago", SISTEMA)
+        except ErrorPago:
+            return "resuelto"
+        pago.revisado_en = _ahora()
+        await _avisar(db, pago.sesion_id)
+        await db.commit()
+    return "expirados"
+
+
+async def barrer(fabrica: async_sessionmaker[AsyncSession], pey_de: FabricaPey) -> dict[str, int]:
+    """Se corre cada minuto. Es la conciliación principal; leer una sesión nunca llama a pey."""
+    cuenta = {"atorados": 0, "expirados": 0, "pagados": 0, "en_revision": 0, "sin_respuesta": 0}
+    async with fabrica() as db:
+        atorados = list(await db.scalars(select(Pago.id).where(Pago.estado == "creando_cobro", Pago.creado_en < _ahora() - MARGEN_CREANDO)))
 
     # El servidor se cayó a media llamada a pey: el QR nunca llegó a nadie.
     for pago_id in atorados:
-        async with fabrica() as db:
-            try:
+        try:
+            async with fabrica() as db:
                 pago = await pagos.liberar(db, pago_id, "fallido", "el servidor no terminó de pedir el QR", SISTEMA)
                 await _avisar(db, pago.sesion_id)
                 await db.commit()
-                cuenta["atorados"] += 1
-            except ErrorPago:
-                await db.rollback()  # otro proceso ya lo resolvió
+            cuenta["atorados"] += 1
+        except ErrorPago:
+            pass  # otro proceso ya lo resolvió
+        except Exception:  # noqa: BLE001 - se reintenta en la siguiente vuelta
+            log.exception("barrido: no se pudo liberar el cobro atorado %s", pago_id)
 
-    # QR vencido: antes de marcarlo expirado se pregunta a pey si alguien lo pagó.
-    for pago_id, restaurante_id, idc in vencidos:
-        async with fabrica() as db:
-            cliente = pey_de(await db.get(Restaurante, restaurante_id))
-        try:
-            transacciones = await cliente.transacciones_qr(idc)
-        except ERRORES_PEY as e:
-            log.warning("barrido: no se pudo consultar %s: %s", pago_id, e)
-            async with fabrica() as db:
-                pago = await db.get(Pago, pago_id)
-                pago.revisado_en = _ahora()
-                await db.commit()
-            cuenta["sin_respuesta"] += 1
-            continue
-        finally:
-            await _cerrar(cliente)
-        pagadas = [t for t in transacciones if str(t.get("status", "")).upper() == "PAID"]
-        async with fabrica() as db:
-            if pagadas:
-                for tx in pagadas:
-                    await aplicar_transaccion(db, restaurante_id, tx, idc)
-                cuenta["pagados"] += 1
-            else:
-                try:
-                    pago = await pagos.liberar(db, pago_id, "expirado", "venció sin pago", SISTEMA)
-                except ErrorPago:
-                    await db.rollback()
-                    continue
-                pago.revisado_en = _ahora()
-                await _avisar(db, pago.sesion_id)
-                cuenta["expirados"] += 1
-            await db.commit()
+    limite = asyncio.Semaphore(CONSULTAS_A_LA_VEZ)
+
+    async def revisar(turno: tuple[uuid.UUID, uuid.UUID, str]) -> str:
+        async with limite:
+            try:
+                return await _revisar_vencido(fabrica, pey_de, *turno)
+            except Exception:  # noqa: BLE001 - su turno vence y se vuelve a intentar
+                log.exception("barrido: falló el cobro %s", turno[0])
+                return "sin_respuesta"
+
+    for resultado in await asyncio.gather(*(revisar(t) for t in await _tomar_turno(fabrica))):
+        if resultado in cuenta:
+            cuenta[resultado] += 1
     return cuenta
 
 
@@ -315,7 +439,9 @@ async def resolver_revision(
         restaurante = await db.get(Restaurante, restaurante_id)
     tx = await _evidencia(pey_de, restaurante, pago.pey_transaccion_id)
     pagada = tx is not None and str(tx.get("status", "")).upper() == "PAID"
-    recibido = a_centavos(tx.get("amount", 0)) if pagada else 0
+    recibido = _monto(tx) if pagada else 0
+    if recibido is None:
+        raise ErrorPago("pey no da un monto que se entienda para este pago; pide a su soporte que lo aclare")
     actor = sesiones.Actor("staff", staff_id)
 
     async with fabrica() as db:
@@ -324,6 +450,8 @@ async def resolver_revision(
             raise ErrorPago(f"El pago está {pago.estado}, no en revisión")
         evidencia = {"motivo": motivo, "por": str(staff_id), "en": _ahora().isoformat(), "pey": tx}
         if accion == "confirmar":
+            if tx is None:
+                raise ErrorPago("pey todavía no reporta ningún pago para este cobro, así que no se puede confirmar")
             if not pagada or recibido != pago.total_centavos or (tx.get("currency") or "MXN") != "MXN":
                 raise ErrorPago("pey no confirma un pago por este monto; cancélalo para pasar el dinero a saldo a favor")
             pago.estado = "pendiente"  # regresa al flujo normal para que confirmar() aplique las reglas

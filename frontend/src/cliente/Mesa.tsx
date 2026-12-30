@@ -538,7 +538,7 @@ function Pagar({ info, sesion, volver }: { info: InfoMesa; sesion: Sesion; volve
     return (
       <div className="exito-pago">
         <h1 className="display titulo-l">Estamos revisando tu pago</h1>
-        <p className="suave centro">El banco reportó un monto distinto. El restaurante ya lo ve y nada se pierde: si sobra, queda a tu favor.</p>
+        <p className="suave centro">No pudimos confirmarlo en automático y el restaurante ya lo ve. Si tu banco hizo el cargo, no vuelvas a pagar: avísale al mesero.</p>
         <button className="btn btn-contorno" onClick={() => setPago(null)}>Volver a la cuenta</button>
       </div>
     );

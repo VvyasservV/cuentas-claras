@@ -157,7 +157,7 @@ async def test_barrido_resuelve_atorados_vencidos_y_pagados(conectado):
     async with db.fabrica()() as s:
         await s.execute(text("UPDATE pago SET expira_en = now() - interval '1 minute' WHERE estado = 'pendiente'"))
         await s.commit()
-    assert await barrer(conectado) == {"atorados": 0, "expirados": 1, "pagados": 1, "sin_respuesta": 0}
+    assert await barrer(conectado) == {"atorados": 0, "expirados": 1, "pagados": 1, "en_revision": 0, "sin_respuesta": 0}
     c = await cuenta(conectado)
     assert c["pagado_centavos"] == 8500 and c["reservado_centavos"] == 0
     assert a["id"] != b["id"]

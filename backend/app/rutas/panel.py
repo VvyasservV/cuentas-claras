@@ -9,14 +9,14 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import db as base
 from app.cifrado import Cifrador
 from app.db import sesion_db
 from app.dependencias import con_rol, staff_actual
-from app.modelos import Auditoria, Categoria, Mesa, Platillo, Restaurante, UsuarioStaff
+from app.modelos import Auditoria, Categoria, Mesa, Pago, Platillo, Restaurante, UsuarioStaff
 from app.servicios import conciliacion, marca as marcas, pagos, tiempo_real
 from app.servicios.pedidos import canal_menu
 
@@ -272,6 +272,7 @@ def _estado_pey(r: Restaurante) -> dict:
     return {
         "conectado": bool(r.pey_api_key_cifrada),
         "webhook": bool(r.pey_webhook_secret_cifrado),
+        "llave_rechazada": r.pey_llave_rechazada_en is not None,
         "webhook_url": f"/api/webhooks/pey/{r.id}",
         "vigencia_qr_s": r.vigencia_qr_s,
     }
@@ -288,6 +289,9 @@ async def conectar_pey(datos: ConexionPey, request: Request, staff: UsuarioStaff
     cifrador = Cifrador(request.app.state.config.fernet_key)
     if datos.api_key:
         r.pey_api_key_cifrada = cifrador.cifrar(datos.api_key.strip())
+        r.pey_llave_rechazada_en = None
+        # Los cobros que esperaban una llave buena se consultan en la siguiente vuelta del barrido.
+        await db.execute(update(Pago).where(Pago.restaurante_id == r.id, Pago.estado == "pendiente").values(proximo_intento_en=None))
     if datos.webhook_secret:
         r.pey_webhook_secret_cifrado = cifrador.cifrar(datos.webhook_secret.strip())
     if datos.vigencia_qr_s:

@@ -71,6 +71,8 @@ class Restaurante(Base):
     zona_horaria: Mapped[str] = mapped_column(String(60), default="America/Mexico_City")
     pey_api_key_cifrada: Mapped[str | None] = mapped_column(Text)
     pey_webhook_secret_cifrado: Mapped[str | None] = mapped_column(Text)
+    # Desde cuándo pey rechaza la llave (o ya no se puede descifrar); vacío = sin problema conocido.
+    pey_llave_rechazada_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     modo_cocina: Mapped[str] = mapped_column(String(20), default="al_enviar")
     apertura_sesion: Mapped[str] = mapped_column(String(20), default="cliente")
     comensal_puede_enviar: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -307,6 +309,9 @@ class Pago(Base):
     expira_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     pagado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revisado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # última consulta a pey
+    # Barrido: cuándo le toca otra consulta y cuántas veces pey dio una respuesta que no se arregla sola.
+    proximo_intento_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    consultas_rechazadas: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
 
 class AplicacionPago(Base):

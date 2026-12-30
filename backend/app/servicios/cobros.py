@@ -17,7 +17,8 @@ from collections.abc import Callable
 from typing import Any
 
 import httpx
-from sqlalchemy import select
+from cryptography.fernet import InvalidToken
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.cifrado import Cifrador
@@ -25,12 +26,16 @@ from app.config import Config
 from app.modelos import Mesa, Pago, Restaurante, SesionMesa
 from app.servicios import pagos, reparto, sesiones
 from app.servicios.pagos import ErrorPago, Solicitud
-from app.servicios.pey import ClientePey, PeyError, PeyHttp, PeySimulado, a_centavos, a_pesos
+from app.servicios.pey import ClientePey, PeyError, PeyHttp, PeySimulado, a_centavos, a_pesos, es_llave
 
 log = logging.getLogger("cuentas.cobros")
 
 FabricaPey = Callable[[Restaurante], ClientePey]
 SIN_RESPUESTA = "sin respuesta de pey"
+
+
+class LlaveInvalida(ErrorPago):
+    """No hay forma de usar la llave de pey guardada; el dueño tiene que volver a ponerla."""
 
 
 def fabrica_pey(config: Config) -> FabricaPey:
@@ -43,7 +48,11 @@ def fabrica_pey(config: Config) -> FabricaPey:
     def crear(r: Restaurante) -> ClientePey:
         if not r.pey_api_key_cifrada:
             raise ErrorPago("Este restaurante todavía no conecta su cuenta de pey")
-        return PeyHttp(cifrador.descifrar(r.pey_api_key_cifrada), config.pey_base_url)
+        try:
+            llave = cifrador.descifrar(r.pey_api_key_cifrada)
+        except InvalidToken as e:  # se guardó con otra FERNET_KEY
+            raise LlaveInvalida("El restaurante tiene que volver a guardar su llave de pey") from e
+        return PeyHttp(llave, config.pey_base_url)
 
     return crear
 
@@ -57,6 +66,17 @@ async def _cerrar(cliente: Any) -> None:
     cerrar = getattr(cliente, "cerrar", None)
     if cerrar:
         await cerrar()
+
+
+async def marcar_llave(db: AsyncSession, restaurante_id: uuid.UUID, *, rechazada: bool) -> None:
+    """Anota si pey acepta la llave del restaurante, para avisarle al dueño. Solo escribe si cambió."""
+    columna = Restaurante.pey_llave_rechazada_en
+    await db.execute(
+        update(Restaurante)
+        .where(Restaurante.id == restaurante_id, columna.is_(None) if rechazada else columna.is_not(None))
+        .values(pey_llave_rechazada_en=func.now() if rechazada else None)
+        .execution_options(synchronize_session=False)
+    )
 
 
 async def _avisar(db: AsyncSession, sesion_id: uuid.UUID) -> None:
@@ -86,7 +106,9 @@ async def crear_codi(
         concepto = f"{restaurante.nombre[:28]} mesa {mesa.numero}"[:40]
         try:
             cliente = pey_de(restaurante)
-        except ErrorPago:
+        except ErrorPago as e:
+            if isinstance(e, LlaveInvalida):
+                await marcar_llave(db, pago.restaurante_id, rechazada=True)
             await pagos.liberar(db, pago.id, "fallido", "el restaurante no tiene pey configurado", sesiones.Actor("sistema"))
             await _avisar(db, sesion_id)
             await db.commit()
@@ -94,6 +116,7 @@ async def crear_codi(
 
     # 2. Sin candado ni transacción abierta: la llamada a pey puede tardar.
     motivo = None
+    llave_mala = False
     respuesta: dict[str, Any] = {}
     try:
         respuesta = await cliente.crear_qr(
@@ -106,6 +129,7 @@ async def crear_codi(
         if not respuesta.get("id") or not respuesta.get("qrString"):
             motivo = "pey respondió sin QR"
     except PeyError as e:
+        llave_mala = es_llave(e)
         motivo = f"pey rechazó el cobro ({e.status} {e.tipo})" if 400 <= e.status < 500 else SIN_RESPUESTA
     except (httpx.TimeoutException, httpx.TransportError):
         motivo = SIN_RESPUESTA
@@ -114,6 +138,8 @@ async def crear_codi(
 
     # 3. Resultado en otra transacción corta.
     async with fabrica() as db:
+        if llave_mala or not motivo:
+            await marcar_llave(db, pago.restaurante_id, rechazada=llave_mala)
         if motivo:
             log.warning("cobro %s fallido: %s", pago.id, motivo)
             pago = await pagos.liberar(db, pago.id, "fallido", motivo, sesiones.Actor("sistema"))

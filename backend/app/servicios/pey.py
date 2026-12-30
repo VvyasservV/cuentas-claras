@@ -25,6 +25,15 @@ class PeyError(Exception):
         self.status = status
 
 
+def es_llave(e: Exception) -> bool:
+    return isinstance(e, PeyError) and e.status in (401, 403)
+
+
+def es_pasajero(e: Exception) -> bool:
+    """Falla que puede quitarse sola: red, espera agotada, límite de llamadas o error interno de pey."""
+    return not isinstance(e, PeyError) or e.status in (0, 408, 429) or e.status >= 500
+
+
 class ClientePey(Protocol):
     async def crear_qr(self, monto: Decimal, concepto: str, num_ref: str, expiracion: int,
                        metadata: dict[str, str]) -> dict[str, Any]: ...

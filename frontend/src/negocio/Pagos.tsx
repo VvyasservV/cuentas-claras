@@ -3,7 +3,7 @@ import { api } from "../api";
 import { aCentavos, pesos } from "../dinero";
 import { useAviso } from "../ui/comun";
 
-type EstadoPey = { conectado: boolean; webhook: boolean; webhook_url: string; vigencia_qr_s: number };
+type EstadoPey = { conectado: boolean; llave_rechazada: boolean; webhook: boolean; webhook_url: string; vigencia_qr_s: number };
 
 type Bandeja = {
   saldos_a_favor: { sesion_id: string; comensal_id: string; alias: string; mesa: string; sesion_estado: string; monto_centavos: number }[];
@@ -53,14 +53,18 @@ function ConexionPey() {
 
   if (!estado) return null;
   const url = `${location.origin}${estado.webhook_url}`;
-  const listo = estado.conectado && estado.webhook;
+  const listo = estado.conectado && estado.webhook && !estado.llave_rechazada;
+  const situacion = estado.llave_rechazada ? "Revisa tu API key" : listo ? "Conectado" : estado.conectado ? "Falta el webhook" : "Sin conectar";
   return (
     <section className="tarjeta pila" style={{ ["--gap" as string]: "14px" }}>
       <div className="fila">
         <h2 className="display" style={{ fontSize: 28 }}>Cobros con CoDi (pey)</h2>
-        <span className={`etiqueta ${listo ? "exito" : "aviso"}`}>{listo ? "Conectado" : estado.conectado ? "Falta el webhook" : "Sin conectar"}</span>
+        <span className={`etiqueta ${listo ? "exito" : "aviso"}`}>{situacion}</span>
       </div>
       <p className="pequeno suave">Copia tu API key y el secreto del webhook desde portal.pey.mx. Se guardan cifrados; aquí solo ves si ya están.</p>
+      {estado.llave_rechazada && (
+        <p role="alert">pey no acepta la API key guardada, así que no se pueden generar cobros. Copia una nueva desde portal.pey.mx y guárdala aquí; los cobros pendientes se revisan solos.</p>
+      )}
       <label className="pila pequeno" style={{ ["--gap" as string]: "4px" }}>
         <span>API key {estado.conectado && <span className="suave">(ya guardada; escribe otra solo para cambiarla)</span>}</span>
         <input className="entrada mono" type="password" autoComplete="off" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="sk_live_…" />
@@ -152,7 +156,7 @@ function BandejaPagos() {
 
       {b.pagos_en_revision.length > 0 && (
         <div className="tarjeta pila" style={{ ["--gap" as string]: "10px" }}>
-          <h3 className="mayus suave">Pagos que no cuadran</h3>
+          <h3 className="mayus suave">Pagos por revisar</h3>
           {b.pagos_en_revision.map((p) => (
             <div key={p.id} className="pila" style={{ ["--gap" as string]: "6px" }}>
               <div className="fila">
