@@ -482,6 +482,7 @@ function Pagar({ info, sesion, volver }: { info: InfoMesa; sesion: Sesion; volve
   const montoPropina = Math.round((consumo * propina) / 100);
 
   // El estado real llega por el snapshot de la mesa (webhook de pey o barrido).
+  // Un pago en revisión ya no viene en el snapshot: ese estado solo lo trae la respuesta al cancelar.
   const estadoReal = pago ? sesion.pagos.find((p) => p.id === pago.id)?.estado ?? pago.estado : null;
   const confirmado = estadoReal === "pagado";
 
@@ -508,7 +509,7 @@ function Pagar({ info, sesion, volver }: { info: InfoMesa; sesion: Sesion; volve
     try {
       // El servidor le pregunta a pey antes de cancelar: si ya se pagó, lo confirma.
       const r = await api<Pago>(`/api/sesiones/${sesion.id}/pagos/${pago.id}/cancelar`, { method: "POST" });
-      if (r.estado === "pagado") {
+      if (r.estado === "pagado" || r.estado === "en_revision") {
         setPago(r);
         return;
       }

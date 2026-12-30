@@ -41,7 +41,7 @@ dependencias y el arranque de la imagen.
 cd frontend
 npm ci
 npm run dev      # http://localhost:5173, manda /api al backend en :8000
-npm test         # pruebas del codificador ESC/POS
+npm test         # pruebas de la interfaz
 ```
 
 - Comensal: `/mesa/<qr_token>` (celular).

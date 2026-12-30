@@ -45,10 +45,10 @@ class PagoCodi(BaseModel):
 
     opcion: Literal["mis_platillos", "dividir", "toda_la_cuenta", "otra_cantidad"]
     beneficiario_id: uuid.UUID | None = None
-    monto: int | None = Field(default=None, gt=0)
+    monto: int | None = Field(default=None, gt=0, le=pagos.MONTO_MAX)
     personas: int | None = Field(default=None, ge=1, le=50)
     propina_porcentaje: int | None = Field(default=None, ge=0, le=100)
-    propina_monto: int | None = Field(default=None, ge=0)
+    propina_monto: int | None = Field(default=None, ge=0, le=pagos.MONTO_MAX)
 
     def solicitud(self, yo: Comensal) -> pagos.Solicitud:
         return pagos.Solicitud(

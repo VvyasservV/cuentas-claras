@@ -6,6 +6,7 @@ import { cuenta } from "../impresion/tickets";
 import { ESTADO_RONDA, type PagoResumen, type Sesion } from "../tipos";
 import { Avatar, Progreso, useAviso } from "../ui/comun";
 import { useNegocio } from "./contexto";
+import { crearOperacion } from "./operacion";
 
 type MesaPiso = { id: string; numero: string; estado: "libre" | "por_autorizar" | "abierta" | "cuenta_pedida"; sesion: Sesion | null };
 
@@ -238,7 +239,7 @@ function Detalle({ mesa, cerrar, alCerrarMesa, recargar, palabraMesa, aviso }: {
               <button className="btn btn-contorno btn-chico">Agregar</button>
             </form>
           </section>
-          <QrPendientes sesion={s} accion={accion} />
+          <QrPendientes sesion={s} recargar={recargar} aviso={aviso} />
           {s.cuenta.saldo_centavos > 0 && <Cobrar sesion={s} recargar={recargar} aviso={aviso} />}
           <section className="pila" style={{ ["--gap" as string]: "8px" }}>
             <h3 className="mayus suave">Rondas</h3>
@@ -288,7 +289,24 @@ function Detalle({ mesa, cerrar, alCerrarMesa, recargar, palabraMesa, aviso }: {
 }
 
 
-function QrPendientes({ sesion, accion }: { sesion: Sesion; accion: (ruta: string, cuerpo?: unknown, ok?: string) => Promise<boolean> }) {
+const RESULTADO_CANCELAR: Partial<Record<PagoResumen["estado"], string>> = {
+  cancelado: "QR cancelado",
+  pagado: "No se canceló: el banco ya confirmó ese pago",
+  en_revision: "No se canceló: entró un pago por otro monto y lo revisa el dueño",
+};
+
+function QrPendientes({ sesion, recargar, aviso }: { sesion: Sesion; recargar: () => Promise<void>; aviso: Aviso }) {
+  const cancelar = async (id: string) => {
+    const motivo = window.prompt("¿Por qué se cancela el QR? Antes se revisa con el banco que no se haya pagado.");
+    if (!motivo) return;
+    try {
+      const r = await api<PagoResumen>(`/api/mesero/pagos/${id}/cancelar`, { method: "POST", json: { motivo } });
+      aviso(RESULTADO_CANCELAR[r.estado] ?? "Ese QR ya no estaba activo", r.estado === "en_revision");
+      await recargar();
+    } catch (e) {
+      aviso(e instanceof Error ? e.message : "No se pudo", true);
+    }
+  };
   const pendientes = sesion.pagos.filter((p) => p.metodo === "codi" && (p.estado === "pendiente" || p.estado === "creando_cobro"));
   if (pendientes.length === 0) return null;
   const alias = (id: string | null) => sesion.comensales.find((c) => c.id === id)?.alias ?? "Alguien";
@@ -303,10 +321,7 @@ function QrPendientes({ sesion, accion }: { sesion: Sesion; accion: (ruta: strin
           <button
             className="btn btn-contorno btn-chico"
             disabled={p.estado !== "pendiente"}
-            onClick={() => {
-              const motivo = window.prompt("¿Por qué se cancela el QR? Antes se revisa con el banco que no se haya pagado.");
-              if (motivo) accion(`/api/mesero/pagos/${p.id}/cancelar`, { motivo }, "QR cancelado");
-            }}
+            onClick={() => cancelar(p.id)}
           >
             Cancelar QR
           </button>
@@ -332,33 +347,34 @@ function Cobrar({ sesion, recargar, aviso }: { sesion: Sesion; recargar: () => P
   const [propina, setPropina] = useState<number>(config.marca.propinas.includes(10) ? 10 : config.marca.propinas[0] ?? 0);
   const [referencia, setReferencia] = useState("");
   const [enviando, setEnviando] = useState(false);
-  const operacion = useRef(crypto.randomUUID()); // mismo id si aprietan dos veces: el servidor no duplica
+  const operacion = useRef(crearOperacion());
   const saldo = sesion.cuenta.saldo_a_favor?.[pagador] ?? 0;
 
   const cobrar = async () => {
     setEnviando(true);
     try {
-      const r = await api<{ pago: PagoResumen }>(`/api/mesero/sesiones/${sesion.id}/pagos`, {
+      const cobro = {
+        metodo,
+        opcion,
+        pagador_id: pagador,
+        beneficiario_id: opcion === "mis_platillos" ? beneficiario || null : null,
+        personas: opcion === "dividir" ? personas : null,
+        monto: opcion === "otra_cantidad" ? aCentavos(otra) : null,
+        propina_porcentaje: metodo === "saldo" ? null : propina,
+        referencia: metodo === "terminal" ? referencia.trim() : null,
+      };
+      const r = await api<{ pago: PagoResumen; nuevo: boolean }>(`/api/mesero/sesiones/${sesion.id}/pagos`, {
         method: "POST",
-        json: {
-          metodo,
-          opcion,
-          pagador_id: pagador,
-          beneficiario_id: beneficiario || null,
-          personas: opcion === "dividir" ? personas : null,
-          monto: opcion === "otra_cantidad" ? aCentavos(otra) : null,
-          propina_porcentaje: metodo === "saldo" ? null : propina,
-          referencia: metodo === "terminal" ? referencia : null,
-          operacion_id: operacion.current,
-        },
+        json: { ...cobro, operacion_id: operacion.current.idPara(cobro) },
       });
-      aviso(`Cobrado ${pesos(r.pago.total_centavos)} (${metodo})`);
-      operacion.current = crypto.randomUUID();
+      aviso(r.nuevo ? `Cobrado ${pesos(r.pago.total_centavos)} (${metodo})` : `Ese cobro de ${pesos(r.pago.total_centavos)} ya estaba registrado`);
+      operacion.current.terminar();
       setReferencia("");
       setOtra("");
       await recargar();
     } catch (e) {
       aviso(e instanceof Error ? e.message : "No se pudo cobrar", true);
+      recargar().catch(() => {}); // si el cobro sí entró y solo se perdió la respuesta, que se vea en la cuenta
     } finally {
       setEnviando(false);
     }

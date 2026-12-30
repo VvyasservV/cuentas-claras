@@ -16,6 +16,8 @@ import httpx
 
 log = logging.getLogger("cuentas.pey")
 
+MAX_PAGINAS = 25
+
 
 class PeyError(Exception):
     def __init__(self, mensaje: str, tipo: str = "UNKNOWN", request_id: str | None = None, status: int = 0):
@@ -23,6 +25,13 @@ class PeyError(Exception):
         self.tipo = tipo
         self.request_id = request_id
         self.status = status
+
+
+class RespuestaDesconocida(PeyError):
+    """pey contestó bien, pero con algo que no se entiende. Nunca se interpreta como "no hay pagos"."""
+
+    def __init__(self, mensaje: str):
+        super().__init__(mensaje, "RESPUESTA_DESCONOCIDA", None, 200)
 
 
 def es_llave(e: Exception) -> bool:
@@ -64,8 +73,8 @@ class PeyHttp:
     async def cerrar(self) -> None:
         await self._http.aclose()
 
-    async def _req(self, metodo: str, ruta: str, cuerpo: dict | None = None) -> dict[str, Any]:
-        resp = await self._http.request(metodo, ruta, json=cuerpo)
+    async def _req(self, metodo: str, ruta: str, cuerpo: dict | None = None, consulta: dict[str, str] | None = None) -> dict[str, Any]:
+        resp = await self._http.request(metodo, ruta, json=cuerpo, params=consulta)
         try:
             datos = resp.json()
         except ValueError:
@@ -105,14 +114,23 @@ class PeyHttp:
         return await self._req("GET", f"/transaction/{transaction_id}")
 
     async def transacciones_qr(self, idc):
-        datos = await self._req("GET", f"/transaction/codi/qr/{idc}")
-        if isinstance(datos, list):
-            return datos
-        # La spec pagina con nextToken; el nombre de la lista puede variar entre versiones
-        for clave in ("items", "transactions", "data", "results"):
-            if isinstance(datos.get(clave), list):
-                return datos[clave]
-        return []
+        """Todas las páginas (pey manda 20 por página). https://docs.pey.mx/docs/api/get-co-di-qr-transactions/"""
+        todas: list[dict[str, Any]] = []
+        consulta = None
+        for _ in range(MAX_PAGINAS):
+            datos = await self._req("GET", f"/transaction/codi/qr/{idc}", consulta=consulta)
+            if isinstance(datos, list):
+                return datos
+            # La documentación dice "items"; los otros nombres vienen de versiones anteriores.
+            claves = ("items", "transactions", "data", "results")
+            lista = next((datos[k] for k in claves if isinstance(datos.get(k), list)), None) if isinstance(datos, dict) else None
+            if lista is None:
+                raise RespuestaDesconocida("pey no mandó la lista de transacciones")
+            todas += lista
+            if not datos.get("nextToken"):
+                return todas
+            consulta = {"nextToken": str(datos["nextToken"])}
+        raise RespuestaDesconocida(f"pey mandó más de {MAX_PAGINAS} páginas para un solo QR")
 
 
 class PeySimulado:

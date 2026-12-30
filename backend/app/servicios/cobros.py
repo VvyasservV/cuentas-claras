@@ -26,7 +26,8 @@ from app.config import Config
 from app.modelos import Mesa, Pago, Restaurante, SesionMesa
 from app.servicios import pagos, reparto, sesiones
 from app.servicios.pagos import ErrorPago, Solicitud
-from app.servicios.pey import ClientePey, PeyError, PeyHttp, PeySimulado, a_centavos, a_pesos, es_llave
+from app.servicios.pey import ClientePey, PeyError, PeyHttp, PeySimulado, a_pesos, es_llave
+from app.servicios.transacciones import ERRORES_PEY, aplicar_pagadas, avisar, pagadas_del_qr
 
 log = logging.getLogger("cuentas.cobros")
 
@@ -79,12 +80,6 @@ async def marcar_llave(db: AsyncSession, restaurante_id: uuid.UUID, *, rechazada
     )
 
 
-async def _avisar(db: AsyncSession, sesion_id: uuid.UUID) -> None:
-    sesion = await db.get(SesionMesa, sesion_id)
-    await db.refresh(sesion)
-    await sesiones.cambio(db, sesion, "sesion.pago")
-
-
 async def crear_codi(
     fabrica: async_sessionmaker[AsyncSession],
     pey_de: FabricaPey,
@@ -100,7 +95,7 @@ async def crear_codi(
             return pago  # el mismo intento repetido: no se pide otro QR
         restaurante = await db.get(Restaurante, pago.restaurante_id)
         mesa = await db.scalar(select(Mesa).join(SesionMesa, SesionMesa.mesa_id == Mesa.id).where(SesionMesa.id == sesion_id))
-        await _avisar(db, sesion_id)
+        await avisar(db, sesion_id)
         await db.commit()
         vigencia = restaurante.vigencia_qr_s
         concepto = f"{restaurante.nombre[:28]} mesa {mesa.numero}"[:40]
@@ -110,7 +105,7 @@ async def crear_codi(
             if isinstance(e, LlaveInvalida):
                 await marcar_llave(db, pago.restaurante_id, rechazada=True)
             await pagos.liberar(db, pago.id, "fallido", "el restaurante no tiene pey configurado", sesiones.Actor("sistema"))
-            await _avisar(db, sesion_id)
+            await avisar(db, sesion_id)
             await db.commit()
             raise
 
@@ -148,7 +143,7 @@ async def crear_codi(
                 db, pago.id, pey_cobro_id=respuesta["id"], qr_string=respuesta["qrString"],
                 qr_image=respuesta.get("qrImage"), vigencia_s=vigencia,
             )
-        await _avisar(db, sesion_id)
+        await avisar(db, sesion_id)
         await db.commit()
     if motivo:
         raise ErrorPago(f"No se pudo generar el QR ({motivo}). Intenta otra vez o paga con el mesero.", 502)
@@ -167,30 +162,30 @@ async def cancelar_codi(
         pago = await db.get(Pago, pago_id)
         if pago is None:
             raise ErrorPago("Ese pago no existe", 404)
-        if pago.estado in ("pagado", "cancelado", "expirado", "fallido"):
+        if pago.estado in ("pagado", "en_revision", "cancelado", "expirado", "fallido"):
             return pago
         if pago.estado != "pendiente":
             raise ErrorPago(f"Un pago {pago.estado} no se puede cancelar")
         cliente = pey_de(await db.get(Restaurante, pago.restaurante_id))
 
     try:
-        transacciones = await cliente.transacciones_qr(pago.pey_cobro_id)
-    except (PeyError, httpx.TimeoutException, httpx.TransportError) as e:
+        pagadas = await pagadas_del_qr(cliente, pago.pey_cobro_id)
+    except ERRORES_PEY as e:
         log.warning("no se pudo consultar el cobro %s antes de cancelar: %s", pago.id, e)
         raise ErrorPago("No pudimos confirmar con pey si ya se pagó; intenta en un momento", 503) from e
     finally:
         await _cerrar(cliente)
-    pagada = next((t for t in transacciones if str(t.get("status", "")).upper() == "PAID"), None)
+    if pagadas:  # entró dinero: se registra igual que si lo hubiera avisado el webhook
+        await aplicar_pagadas(fabrica, pago.restaurante_id, pago.pey_cobro_id, pagadas)
 
     async with fabrica() as db:
-        if pagada is None:
-            pago = await pagos.liberar(db, pago.id, "cancelado", motivo, actor)
-        elif a_centavos(pagada.get("amount", 0)) == pago.total_centavos and pagada.get("currency", "MXN") == "MXN":
-            # Ya se pagó: se confirma en vez de cancelar, porque el dinero entró.
-            pago = await pagos.confirmar(db, pago.id, sesiones.Actor("sistema"), pey_transaccion_id=pagada.get("id"))
-        else:
-            pago = await pagos.liberar(db, pago.id, "en_revision", f"pey reporta otro monto ({pagada.get('amount')})", actor)
-        await _avisar(db, pago.sesion_id)
+        _, pago = await pagos.bloquear_pago(db, pago_id)
+        if pago.estado != "pendiente":  # se pagó, quedó en revisión o alguien más lo resolvió
+            return pago
+        if pagadas:
+            raise ErrorPago("pey reporta un pago que no pudimos registrar, así que no se cancela; avísale al restaurante", 503)
+        pago = await pagos.liberar(db, pago.id, "cancelado", motivo, actor)
+        await avisar(db, pago.sesion_id)
         await db.commit()
     return pago
 

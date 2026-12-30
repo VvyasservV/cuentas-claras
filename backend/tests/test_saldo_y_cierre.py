@@ -132,3 +132,18 @@ async def test_bandeja_muestra_saldos_y_pey_no_regresa_llaves(mesa, mesero, duen
     r = await dueno.put("/api/panel/pey", json={"api_key": "sk_live_secreta_123", "vigencia_qr_s": 900})
     estado = (await dueno.get("/api/panel/pey")).json()
     assert estado["conectado"] and estado["vigencia_qr_s"] == 900 and "sk_live" not in r.text + str(estado)
+
+
+async def test_autorizar_un_credito_no_autoriza_los_que_vengan_despues(mesa, mesero, dueno):  # noqa: F811
+    await efectivo(mesero, mesa, "ana")
+    await efectivo(mesero, mesa, "beto")
+    cerrar = f"/api/mesero/sesiones/{mesa['sesion']}/cerrar"
+    conservar = f"/api/panel/sesiones/{mesa['sesion']}/conservar-credito"
+    tacos = await item_de(mesa, "tacos")
+    await mesero.post(f"/api/mesero/items/{tacos['id']}/cancelar", json={"motivo": "fríos"})
+    assert (await dueno.post(conservar, json={"motivo": "lo usa mañana"})).json()["saldo_a_favor"] == {mesa["beto_id"]: 8500}
+    pizza = await item_de(mesa, "pizza")
+    await mesero.post(f"/api/mesero/items/{pizza['id']}/cancelar", json={"motivo": "no la quiso"})
+    assert (await mesero.post(cerrar, json={})).status_code == 409  # los $240 de Ana nadie los autorizó
+    await dueno.post(conservar, json={"motivo": "también lo usa mañana"})
+    assert (await mesero.post(cerrar, json={})).status_code == 200

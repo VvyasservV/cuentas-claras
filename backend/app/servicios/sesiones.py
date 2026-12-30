@@ -256,10 +256,15 @@ async def cerrar(db: AsyncSession, staff: UsuarioStaff, sesion_id: uuid.UUID, mo
         raise ErrorSesion("La mesa tiene saldo pendiente; escribe el motivo para cerrarla", 422)
     saldos = await consumo.saldos_a_favor(db, sesion.id)
     if any(v > 0 for v in saldos.values()):
-        conservado = await db.scalar(
-            select(Auditoria.id).where(Auditoria.sesion_id == sesion.id, Auditoria.accion == "credito.conservado").limit(1)
+        # La autorización vale por los montos que vio el dueño: si alguno creció, hace falta otra.
+        autorizado = await db.scalar(
+            select(Auditoria.despues)
+            .where(Auditoria.sesion_id == sesion.id, Auditoria.accion == "credito.conservado")
+            .order_by(Auditoria.id.desc())
+            .limit(1)
         )
-        if conservado is None:
+        montos = (autorizado or {}).get("saldos", {})
+        if any(v > montos.get(quien, 0) for quien, v in saldos.items()):
             raise ErrorSesion("Hay saldo a favor: el dueño tiene que devolverlo o autorizar que se conserve como crédito")
     antes = {"estado": sesion.estado, "saldo_pendiente": saldo_pendiente}
     sesion.estado = "cerrada"

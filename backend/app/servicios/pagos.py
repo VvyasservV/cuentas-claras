@@ -28,6 +28,7 @@ from app.modelos import AplicacionPago, Comensal, Item, MovimientoSaldo, Pago, P
 from app.servicios import consumo, reparto
 from app.servicios.sesiones import Actor, ErrorSesion, auditar, bloquear_sesion
 
+MONTO_MAX = 10_000_000  # $100,000 en centavos: ninguna cuenta de mesa llega ahí
 ACTIVOS = ("creando_cobro", "pendiente")
 # A dónde puede ir un cobro que no se pagó (pagado va por confirmar()).
 LIBERABLES = {"creando_cobro": ("fallido",), "pendiente": ("expirado", "cancelado", "en_revision")}
@@ -50,8 +51,10 @@ class Solicitud:
     propina_porcentaje: int | None = None
     propina_monto: int | None = None
 
-    def huella(self) -> str:
+    def huella(self, referencia: str | None = None) -> str:
         datos = {k: (str(v) if isinstance(v, uuid.UUID) else v) for k, v in asdict(self).items()}
+        if referencia:
+            datos["referencia"] = referencia
         return hashlib.sha256(json.dumps(datos, sort_keys=True).encode()).hexdigest()
 
 
@@ -91,11 +94,12 @@ async def reservar(
     """Crea un pago con sus aplicaciones. Devuelve (pago, nuevo).
 
     CoDi nace en `creando_cobro` (aparta porciones mientras se pide el QR); efectivo,
-    terminal y saldo nacen `pagado`. La misma llave con la misma solicitud regresa el
-    mismo pago; con otra solicitud es 422.
+    terminal y saldo nacen `pagado`. La misma llave (u operación del mesero) con la misma
+    solicitud regresa el mismo pago; con otra solicitud es 422.
     """
     sesion = await bloquear_sesion(db, sesion_id, restaurante_id)
-    huella = solicitud.huella()
+    referencia = (referencia or "").strip() or None
+    huella = solicitud.huella(referencia)
     if idempotency_key:
         previo = await db.scalar(select(Pago).where(Pago.restaurante_id == sesion.restaurante_id, Pago.idempotency_key == idempotency_key))
         if previo is not None:
@@ -105,12 +109,14 @@ async def reservar(
     if operacion_id:
         previo = await db.scalar(select(Pago).where(Pago.restaurante_id == sesion.restaurante_id, Pago.operacion_id == operacion_id))
         if previo is not None:
+            if previo.sesion_id != sesion.id or not _misma_operacion(previo, solicitud, huella):
+                raise ErrorPago("Ese registro ya se usó para otro cobro; revisa la cuenta y vuelve a cobrar", 422)
             return previo, False
     if solicitud.metodo == "codi" and not idempotency_key:
         raise ErrorPago("Un cobro CoDi necesita Idempotency-Key", 422)
     if solicitud.metodo in ("efectivo", "terminal", "saldo") and not operacion_id:
         raise ErrorPago("Un pago registrado por el mesero necesita operacion_id", 422)
-    if solicitud.metodo == "terminal" and not (referencia or "").strip():
+    if solicitud.metodo == "terminal" and not referencia:
         raise ErrorPago("Escribe el folio del voucher de la terminal", 422)
     if solicitud.metodo == "saldo" and (solicitud.propina_porcentaje or solicitud.propina_monto):
         raise ErrorPago("La propina no se paga con saldo a favor", 422)
@@ -156,9 +162,9 @@ async def reservar(
         sobrante_centavos=0,
         estado="pagado" if manual else "creando_cobro",
         idempotency_key=idempotency_key,
-        idempotency_hash=huella if idempotency_key else None,
+        idempotency_hash=huella,
         operacion_id=operacion_id,
-        referencia=(referencia or "").strip() or None,
+        referencia=referencia,
         registrado_por_staff=actor.id if actor.tipo == "staff" else None,
         pagado_en=datetime.now(timezone.utc) if manual else None,
     )
@@ -184,6 +190,15 @@ async def reservar(
     return pago, True
 
 
+def _misma_operacion(previo: Pago, solicitud: Solicitud, huella: str) -> bool:
+    if previo.idempotency_hash is not None:
+        return previo.idempotency_hash == huella
+    # Cobros anteriores a que se guardara la huella: se compara lo que sí quedó en la fila.
+    return (previo.metodo, previo.opcion, previo.pagador_id, previo.beneficiario_id) == (
+        solicitud.metodo, solicitud.opcion, solicitud.pagador_id, solicitud.beneficiario_id
+    )
+
+
 async def _validar_comensales(db: AsyncSession, sesion_id: uuid.UUID, solicitud: Solicitud) -> None:
     ids = {c for c in (solicitud.pagador_id, solicitud.beneficiario_id) if c is not None}
     if solicitud.metodo == "saldo" and solicitud.pagador_id is None:
@@ -194,7 +209,7 @@ async def _validar_comensales(db: AsyncSession, sesion_id: uuid.UUID, solicitud:
             raise ErrorPago("Esa persona no está en esta mesa", 422)
 
 
-async def _bloquear_pago(db: AsyncSession, pago_id: uuid.UUID) -> tuple[SesionMesa, Pago]:
+async def bloquear_pago(db: AsyncSession, pago_id: uuid.UUID) -> tuple[SesionMesa, Pago]:
     sesion_id = await db.scalar(select(Pago.sesion_id).where(Pago.id == pago_id))
     if sesion_id is None:
         raise ErrorPago("Ese pago no existe", 404)
@@ -205,7 +220,7 @@ async def _bloquear_pago(db: AsyncSession, pago_id: uuid.UUID) -> tuple[SesionMe
 
 async def cobro_creado(db: AsyncSession, pago_id: uuid.UUID, *, pey_cobro_id: str, qr_string: str, qr_image: str | None, vigencia_s: int) -> Pago:
     """pey entregó el QR: creando_cobro → pendiente."""
-    _, pago = await _bloquear_pago(db, pago_id)
+    _, pago = await bloquear_pago(db, pago_id)
     if pago.estado != "creando_cobro":
         raise ErrorPago(f"El pago está {pago.estado}, no esperando su QR")
     pago.estado = "pendiente"
@@ -222,7 +237,7 @@ async def liberar(db: AsyncSession, pago_id: uuid.UUID, estado: str, motivo: str
 
     Las aplicaciones se quedan como historia; dejan de contar porque el estado ya no es vigente.
     """
-    sesion, pago = await _bloquear_pago(db, pago_id)
+    sesion, pago = await bloquear_pago(db, pago_id)
     if estado not in LIBERABLES.get(pago.estado, ()):
         raise ErrorPago(f"Un pago {pago.estado} no puede pasar a {estado}")
     antes = pago.estado
@@ -234,13 +249,16 @@ async def liberar(db: AsyncSession, pago_id: uuid.UUID, estado: str, motivo: str
 
 
 async def confirmar(db: AsyncSession, pago_id: uuid.UUID, actor: Actor, *, pey_transaccion_id: str | None = None, clave_rastreo: str | None = None) -> Pago:
-    """Entró el dinero del pago. Idempotente: un pago ya pagado se regresa tal cual.
+    """Entró el dinero del pago. Idempotente: el mismo pago ya pagado se regresa tal cual.
+    Con otra transacción es un error, porque sería dinero distinto y no debe perderse.
 
     Si su reserva sigue en pie se confirma con las mismas aplicaciones. Si no (venció, se
     canceló, falló o alguien más tomó parte de sus porciones), entra la regla de pago tardío.
     """
-    sesion, pago = await _bloquear_pago(db, pago_id)
+    sesion, pago = await bloquear_pago(db, pago_id)
     if pago.estado == "pagado":
+        if pey_transaccion_id and pago.pey_transaccion_id != pey_transaccion_id:
+            raise ErrorPago("Este pago ya se registró con otra transacción")
         return pago
     if pago.estado == "en_revision":
         raise ErrorPago("Este pago está en revisión; lo resuelve el dueño")

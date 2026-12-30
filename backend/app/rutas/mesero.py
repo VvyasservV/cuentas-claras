@@ -53,10 +53,10 @@ class CobroManual(BaseModel):
     opcion: Literal["mis_platillos", "dividir", "toda_la_cuenta", "otra_cantidad"]
     pagador_id: uuid.UUID
     beneficiario_id: uuid.UUID | None = None
-    monto: int | None = Field(default=None, gt=0)
+    monto: int | None = Field(default=None, gt=0, le=pagos.MONTO_MAX)
     personas: int | None = Field(default=None, ge=1, le=50)
     propina_porcentaje: int | None = Field(default=None, ge=0, le=100)
-    propina_monto: int | None = Field(default=None, ge=0)
+    propina_monto: int | None = Field(default=None, ge=0, le=pagos.MONTO_MAX)
     referencia: str | None = Field(default=None, max_length=80)
     # Lo genera la pantalla del mesero una vez por cobro: si el botón se aprieta dos veces, no duplica.
     operacion_id: str = Field(min_length=8, max_length=80)
@@ -178,7 +178,7 @@ async def cobrar(sesion_id: uuid.UUID, datos: CobroManual, response: Response, s
     else:
         response.status_code = 200
     await db.commit()
-    return {"pago": pagos.resumen(pago), "sesion": await _snapshot(db, sesion_id)}
+    return {"nuevo": nuevo, "pago": pagos.resumen(pago), "sesion": await _snapshot(db, sesion_id)}
 
 
 @router.post("/pagos/{pago_id}/cancelar")
