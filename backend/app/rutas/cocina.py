@@ -58,7 +58,13 @@ async def disponible(platillo_id: uuid.UUID, datos: Disponible, staff: UsuarioSt
 
 
 @router.get("/eventos")
-async def eventos(staff: UsuarioStaff = Depends(cocina), last_event_id: int | None = Header(default=None)):
+async def eventos(
+    staff: UsuarioStaff = Depends(cocina),
+    db: AsyncSession = Depends(sesion_db),
+    last_event_id: int | None = Header(default=None),
+):
+    # La sesión con la que se validó al personal quedaría abierta mientras viva el stream.
+    await db.close()
     return StreamingResponse(
         tiempo_real.stream(
             base.fabrica(), [pedidos.canal_cocina(staff.restaurante_id), pedidos.canal_menu(staff.restaurante_id)], last_event_id

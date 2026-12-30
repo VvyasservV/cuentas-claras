@@ -23,4 +23,4 @@ RUN useradd --create-home cuentas && chown -R cuentas /app/backend
 USER cuentas
 EXPOSE 8000
 # Migraciones y datos de demo (la semilla no hace nada si ya existen) antes de arrancar.
-CMD ["sh", "-c", "alembic upgrade head && python semilla.py && uvicorn --factory app.main:crear_app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips='*'"]
+CMD ["sh", "-c", "alembic upgrade head && python semilla.py && exec uvicorn --factory app.main:crear_app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips='*' --timeout-graceful-shutdown 5"]
