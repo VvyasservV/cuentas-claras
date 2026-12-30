@@ -21,7 +21,7 @@ SECRETO = "whsec_" + base64.b64encode(os.urandom(24)).decode()
 
 
 @pytest_asyncio.fixture
-async def conectado(mesa, dueno):
+async def conectado(mesa, dueno):  # noqa: F811
     r = await dueno.put("/api/panel/pey", json={"webhook_secret": SECRETO})
     assert r.status_code == 200 and r.json()["webhook"] is True
     mesa["webhook_url"] = r.json()["webhook_url"]
@@ -120,6 +120,17 @@ async def test_transaccion_desconocida_va_a_incidencias(conectado):
     assert (await conectado["dueno"].get("/api/panel/bandeja")).json()["incidencias"] == []
 
 
+async def test_pagar_dos_veces_el_mismo_qr_deja_el_segundo_en_la_bandeja(conectado):
+    pago, primero = await qr_pagado(conectado)
+    assert (await mandar(conectado, primero)).json()["resultado"] == "pagado"
+    segundo = simulado(conectado).simular_pago(idc_de(conectado, pago["id"]))
+    assert segundo["transactionId"] != primero["transactionId"]
+    assert (await mandar(conectado, segundo)).json()["resultado"] == "incidencia"
+    assert (await cuenta(conectado))["pagado_centavos"] == 24000
+    bandeja = (await conectado["dueno"].get("/api/panel/bandeja")).json()
+    assert [i["transaccion_id"] for i in bandeja["incidencias"]] == [segundo["transactionId"]]
+
+
 async def test_tardio_con_mesa_cerrada_va_a_la_bandeja(conectado, mesero):  # noqa: F811
     pago, evento = await qr_pagado(conectado)
     async with db.fabrica()() as s:
@@ -182,7 +193,7 @@ async def test_mesero_no_ve_la_bandeja(mesero):  # noqa: F811
     assert (await mesero.get("/api/panel/bandeja")).status_code == 403
 
 
-async def test_webhook_sin_secreto_configurado_es_404(mesa):
+async def test_webhook_sin_secreto_configurado_es_404(mesa):  # noqa: F811
     async with cliente(mesa["app"]) as pey:
         r = await pey.post(f"/api/webhooks/pey/{uuid.uuid4()}", content="{}")
     assert r.status_code == 404

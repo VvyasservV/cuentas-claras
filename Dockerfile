@@ -10,12 +10,13 @@ RUN npm run build
 
 # 2) Backend
 FROM python:3.12-slim
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 FRONTEND_DIR=/app/frontend/dist
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 FRONTEND_DIR=/app/frontend/dist \
+    UV_PROJECT_ENVIRONMENT=/opt/venv UV_PYTHON_DOWNLOADS=never PATH=/opt/venv/bin:$PATH
 WORKDIR /app/backend
-COPY backend/pyproject.toml ./
-# Solo las dependencias del pyproject (la app no se instala como paquete).
-RUN python -c "import tomllib; print('\n'.join(tomllib.load(open('pyproject.toml','rb'))['project']['dependencies']))" > /tmp/req.txt \
- && pip install --no-cache-dir -r /tmp/req.txt
+COPY backend/pyproject.toml backend/uv.lock ./
+# Las versiones exactas salen de uv.lock (la app no se instala como paquete).
+RUN --mount=from=ghcr.io/astral-sh/uv:0.14.0,source=/uv,target=/bin/uv \
+    uv sync --frozen --no-dev --no-cache
 COPY backend/ ./
 COPY --from=frontend /app/frontend/dist /app/frontend/dist
 RUN useradd --create-home cuentas && chown -R cuentas /app/backend

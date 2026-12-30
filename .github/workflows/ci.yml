@@ -1,0 +1,101 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: cuentas_test
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres@localhost:5433/cuentas_test
+      TEST_DATABASE_URL: postgresql://postgres@localhost:5433/cuentas_test
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv lock --check
+      - run: uv sync --frozen --extra dev
+      - run: uv run --frozen ruff check .
+      - name: Las migraciones suben, bajan y coinciden con los modelos
+        run: |
+          uv run --frozen alembic upgrade head
+          uv run --frozen alembic check
+          uv run --frozen alembic downgrade base
+          uv run --frozen alembic upgrade head
+      - run: uv run --frozen coverage run -m pytest -q
+      - run: uv run --frozen coverage report --fail-under=85
+      - run: |
+          uv export --frozen --no-dev --no-emit-project -q -o /tmp/requisitos.txt
+          uvx pip-audit@2.9.0 -r /tmp/requisitos.txt --disable-pip
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npm audit --audit-level=high
+
+  imagen:
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build -t cuentas-claras:ci .
+      - name: Arranca con Postgres y responde
+        run: |
+          docker network create cuentas
+          docker run -d --name base --network cuentas -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=cuentas postgres:16-alpine
+          timeout 60 sh -c 'until docker exec base pg_isready -q -h 127.0.0.1 -U postgres; do sleep 1; done'
+          docker run -d --name app --network cuentas -p 8000:8000 \
+            -e DATABASE_URL=postgresql://postgres@base:5432/cuentas -e SECRET_KEY="$(openssl rand -hex 32)" -e PEY_MODO=simulado \
+            cuentas-claras:ci
+          timeout 60 sh -c 'until curl -fsS http://localhost:8000/api/salud; do sleep 1; done' && curl -fsS http://localhost:8000/ | grep -q '<div id="root">' && exit 0
+          docker logs app
+          exit 1

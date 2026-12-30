@@ -6,26 +6,40 @@ Estado: en construcción. La propuesta completa (modelo del dinero, esquema, API
 
 ## Desarrollo local
 
-```
+Necesitas [uv](https://docs.astral.sh/uv/), Node 22 y un Postgres 16.
+
+```bash
 cd backend
-pip install -e ".[dev]"
-export DATABASE_URL=postgresql://postgres@localhost:5432/cuentas SECRET_KEY=$(python -c "import secrets; print(secrets.token_urlsafe(48))") COOKIES_SEGURAS=0
-alembic upgrade head
-python semilla.py          # restaurante de demo, imprime los accesos
-uvicorn app.main:crear_app --factory --reload
+uv sync --extra dev        # instala las versiones exactas de uv.lock
+export DATABASE_URL=postgresql://postgres@localhost:5432/cuentas SECRET_KEY=$(uv run python -c "import secrets; print(secrets.token_urlsafe(48))") COOKIES_SEGURAS=0 PEY_MODO=simulado
+uv run alembic upgrade head
+uv run python semilla.py   # restaurante de demo, imprime los accesos
+uv run uvicorn app.main:crear_app --factory --reload
 ```
 
-Pruebas (necesitan un Postgres; por omisión usan `postgresql://postgres@localhost:5433/cuentas_test`, cámbialo con `TEST_DATABASE_URL`):
+Con `PEY_MODO=simulado` los cobros no salen a pey ni piden una llave.
 
+### Pruebas
+
+Las pruebas borran las tablas de la base que usan, así que necesitan una propia. Por omisión es
+`postgresql://postgres@localhost:5433/cuentas_test`; se cambia con `TEST_DATABASE_URL`.
+
+```bash
+docker run -d --rm --name cuentas-test -p 5433:5432 -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=cuentas_test postgres:16-alpine
+cd backend
+DATABASE_URL=postgresql://postgres@localhost:5433/cuentas_test uv run alembic upgrade head
+uv run python -m pytest -q
+uv run ruff check .
 ```
-cd backend && alembic upgrade head && python -m pytest -q
-```
+
+GitHub Actions corre lo mismo en cada PR, junto con las pruebas del frontend, las auditorías de
+dependencias y el arranque de la imagen.
 
 ### Frontend
 
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev      # http://localhost:5173, manda /api al backend en :8000
 npm test         # pruebas del codificador ESC/POS
 ```
