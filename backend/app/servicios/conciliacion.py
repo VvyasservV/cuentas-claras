@@ -21,6 +21,7 @@ from app.modelos import Comensal, IncidenciaCobro, Mesa, MovimientoSaldo, Pago, 
 from app.servicios import pagos, sesiones
 from app.servicios.cobros import FabricaPey, _cerrar, marcar_llave
 from app.servicios.consumo import MARGEN_CREANDO
+from app.servicios.evidencia import resumen
 from app.servicios.pagos import ErrorPago
 from app.servicios.pey import RespuestaDesconocida, es_llave, es_pasajero
 from app.servicios.vigilancia import Pulso
@@ -57,7 +58,7 @@ async def procesar_webhook(
     async with fabrica() as db:
         await db.execute(
             insert(WebhookRecibido)
-            .values(id=uuid.uuid4(), restaurante_id=restaurante_id, evento_id=evento_id, tipo=tipo[:60], payload=evento)
+            .values(id=uuid.uuid4(), restaurante_id=restaurante_id, evento_id=evento_id, tipo=tipo[:60], payload=resumen(evento))
             .on_conflict_do_nothing(index_elements=["evento_id"])
         )
         await db.commit()
@@ -288,7 +289,7 @@ async def bandeja(db: AsyncSession, restaurante_id: uuid.UUID) -> dict[str, list
 
 
 async def _evidencia(pey_de: FabricaPey, restaurante: Restaurante, transaccion_id: str | None) -> dict[str, Any] | None:
-    """Consulta a pey para guardarla como evidencia. Si pey no responde, no se resuelve nada."""
+    """Consulta a pey antes de resolver; se guarda recortada. Si pey no responde, no se resuelve nada."""
     if not transaccion_id:
         return None
     cliente = pey_de(restaurante)
@@ -344,7 +345,7 @@ async def resolver_incidencia(
         inc.estado = estado
         inc.resuelto_por = staff_id
         inc.resuelto_en = _ahora()
-        inc.resolucion = {"motivo": motivo, "referencia": referencia, "pey": evidencia}
+        inc.resolucion = {"motivo": motivo, "referencia": referencia, "pey": resumen(evidencia)}
         await db.commit()
         return inc
 
@@ -376,7 +377,7 @@ async def resolver_revision(
             raise ErrorPago(f"El pago está {pago.estado}, no en revisión")
         if pago.pey_transaccion_id != transaccion_id:
             raise ErrorPago("Acaba de llegar un pago para este cobro; vuelve a intentarlo")
-        evidencia = {"motivo": motivo, "por": str(staff_id), "en": _ahora().isoformat(), "pey": tx}
+        evidencia = {"motivo": motivo, "por": str(staff_id), "en": _ahora().isoformat(), "pey": resumen(tx)}
         if accion == "confirmar":
             if tx is None:
                 raise ErrorPago("pey todavía no reporta ningún pago para este cobro, así que no se puede confirmar")

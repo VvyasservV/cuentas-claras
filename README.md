@@ -49,6 +49,7 @@ Las decisiones que más pesan, con lo que cuesta cada una:
 7. [La mesa se cobra sola, pero la cierra el mesero](docs/decisiones/0007-la-mesa-se-cobra-sola.md)
 8. [Avisar cómo se va a pagar no es pagar](docs/decisiones/0008-avisar-no-es-pagar.md)
 9. [Cada restaurante elige su aspecto, dentro de una lista](docs/decisiones/0009-la-esencia-de-cada-restaurante.md)
+10. [No se guarda la cuenta de quien paga](docs/decisiones/0010-no-guardar-la-cuenta-de-quien-paga.md)
 
 ## Qué hace y qué falta
 

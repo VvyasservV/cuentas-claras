@@ -27,7 +27,7 @@ it("cubre lo que pide la ley: datos, para qué, cómo limitar, derechos y cambio
   await abrir("/privacidad/dona-lupe", json({ restaurante: "Doña Lupe", responsable: quien("Lupe"), plataforma: null }));
   for (const t of [/Quién responde/, /Qué datos/, /Con quién/, /Cuánto tiempo/, /limitar/, /Tus derechos/, /Si este aviso cambia/])
     expect(screen.getByRole("heading", { level: 2, name: t }), String(t)).toBeTruthy();
-  expect(document.body.textContent).toMatch(/CLABE/); // pey la manda y la app la guarda: hay que decirlo
+  expect(document.body.textContent).toMatch(/La CLABE y el banco desde los que pagaste no se guardan aquí/);
 });
 
 it("si faltan los datos del responsable, lo dice en vez de inventarlos", async () => {

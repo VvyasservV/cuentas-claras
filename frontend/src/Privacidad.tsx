@@ -54,7 +54,7 @@ function DelComensal({ restaurante, responsable, plataforma }: { restaurante: st
         <li><b>Tu nombre o apodo.</b> Para saber qué pidió cada quien. Lo ven las personas de tu mesa y el personal.</li>
         <li><b>Lo que pides, tus notas para cocina y cómo se reparte la cuenta.</b> Para prepararlo y cobrarlo.</li>
         <li><b>Tus pagos.</b> Monto, propina, fecha, forma de pago y folio. Para registrar lo que pagaste y aclarar dudas.</li>
-        <li><b>Si pagas con CoDi,</b> pey manda al restaurante la confirmación con la clave de rastreo, y puede incluir el banco y la CLABE desde la que pagaste. Sirven para comprobar el pago y devolverte dinero si hace falta.</li>
+        <li><b>Si pagas con CoDi,</b> pey manda la confirmación del pago. Se guardan su folio, estado, monto, fecha y clave de rastreo, para comprobarlo y aclarar dudas. La CLABE y el banco desde los que pagaste no se guardan aquí.</li>
         <li><b>Tu celular,</b> solo si pides que el cobro llegue a tu banco. Se manda a pey para ese cobro y no se guarda. Durante un día queda un código que no muestra el número, para limitar cuántos cobros recibe.</li>
         <li><b>Tu dirección de internet (IP).</b> También se convierte en un código durante un día, para frenar abusos.</li>
       </ul>

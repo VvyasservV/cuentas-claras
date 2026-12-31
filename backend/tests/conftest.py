@@ -15,6 +15,20 @@ URL = os.environ.get("TEST_DATABASE_URL", "postgresql://postgres@localhost:5433/
 TABLAS = "limite_intentos, sesion_staff, imagen, incidencia_cobro, movimiento_saldo, webhook_recibido, aplicacion_pago, pago, auditoria, evento, porcion, item, ronda, comensal, sesion_mesa, platillo, categoria, mesa, usuario_staff, restaurante"
 
 
+CLABE_SIMULADA = "002180700000000019"  # la manda PeySimulado; no es de nadie
+
+
+async def cuentas_guardadas() -> list[str]:
+    """Columnas de texto o JSON donde aparece la cuenta de quien pagó. Se revisa al terminar cada prueba."""
+    async with db.fabrica()() as s:
+        columnas = (await s.execute(text(
+            "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = current_schema() "
+            "AND data_type IN ('text', 'character varying', 'jsonb', 'json') ORDER BY 1, 2"
+        ))).all()
+        una = " UNION ALL ".join(f"SELECT '{t}.{c}' WHERE EXISTS (SELECT 1 FROM \"{t}\" WHERE CAST(\"{c}\" AS text) LIKE '%{CLABE_SIMULADA}%')" for t, c in columnas)
+        return sorted((await s.execute(text(una))).scalars())
+
+
 @pytest.fixture
 def cfg():
     from cryptography.fernet import Fernet
@@ -36,7 +50,11 @@ async def app(cfg):
         await s.execute(text(f"TRUNCATE {TABLAS} RESTART IDENTITY CASCADE"))
         await s.commit()
     yield aplicacion
+    await db.cerrar()  # alguna prueba cambia de base: se revisa la de siempre
+    db.iniciar(cfg.database_url)
+    guardadas = await cuentas_guardadas()
     await db.cerrar()
+    assert guardadas == [], "quedó guardada la cuenta de quien pagó"
 
 
 @pytest_asyncio.fixture
