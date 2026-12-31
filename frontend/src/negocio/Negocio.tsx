@@ -115,6 +115,7 @@ function Login({ alEntrar }: { alEntrar: (y: Yo) => void }) {
           <input className="entrada" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
         </label>
         <button className="btn btn-oscuro btn-bloque" disabled={enviando}>Entrar</button>
+        <a className="pequeno centro" href="/privacidad" target="_blank" rel="noreferrer">Aviso de privacidad</a>
       </form>
     </div>
   );

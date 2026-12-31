@@ -19,6 +19,7 @@ from app.dependencias import con_rol, staff_actual
 from app.modelos import Auditoria, Categoria, Mesa, Pago, Platillo, Restaurante, UsuarioStaff
 from app.servicios import conciliacion, marca as marcas, pagos, tiempo_real
 from app.servicios.formas_pago import FormasPago, formas_de
+from app.servicios.privacidad import Responsable, responsable_de
 
 router = APIRouter(prefix="/api/panel", tags=["panel"])
 dueno = con_rol("dueno")
@@ -327,6 +328,21 @@ async def guardar_formas_pago(datos: FormasPago, staff: UsuarioStaff = Depends(d
     _auditar(db, staff, "formas_pago.actualizar", antes, datos.para_auditoria())
     await db.commit()
     return r.formas_pago
+
+
+@router.get("/privacidad")
+async def ver_privacidad(staff: UsuarioStaff = Depends(dueno), db: AsyncSession = Depends(sesion_db)):
+    return responsable_de((await _restaurante(db, staff)).privacidad)
+
+
+@router.put("/privacidad")
+async def guardar_privacidad(datos: Responsable, staff: UsuarioStaff = Depends(dueno), db: AsyncSession = Depends(sesion_db)):
+    r = await _restaurante(db, staff, bloquear=True)
+    antes, r.privacidad = r.privacidad, datos.model_dump()
+    # El domicilio puede ser la casa de alguien: en auditoría solo queda qué cambió.
+    _auditar(db, staff, "privacidad.actualizar", None, {"cambio": [k for k, v in r.privacidad.items() if antes.get(k) != v]})
+    await db.commit()
+    return r.privacidad
 
 
 class Resolucion(BaseModel):

@@ -4,7 +4,7 @@ import { pesos } from "../dinero";
 import { crearOperacion } from "../operacion";
 import { aplicarMarca, clasesDe, completar, type Marca } from "../tema";
 import { FondoMarca } from "../ui/marcaTarde";
-import { ESTADO_RONDA, type Categoria, type Formas, type Item, type Platillo, type Sesion } from "../tipos";
+import { ESTADO_RONDA, type Categoria, type Formas, type Item, type Platillo, type Responsable, type Sesion } from "../tipos";
 import { Avatar, Carga, Hoja, Progreso, SinConexion, useAviso } from "../ui/comun";
 import { RepartirItem } from "../ui/Reparto";
 import { PropuestaDivision } from "./Division";
@@ -24,6 +24,7 @@ export type InfoMesa = {
   cobro_a_banco: boolean;
   mesa_autonoma: boolean;
   formas: Formas;
+  aviso: { slug: string; responsable: Responsable | null };
   sesion: Sesion | null;
   sesion_activa: boolean;
   puede_abrir: boolean;
@@ -204,6 +205,7 @@ function Unirse({ info, qr, alUnirse }: { info: InfoMesa; qr: string; alUnirse: 
   const [enviando, setEnviando] = useState(false);
   const aviso = useAviso();
   const { marca } = info;
+  const { responsable } = info.aviso;
   const bloqueada = !info.sesion_activa && !info.puede_abrir;
 
   const unirse = async (e: React.FormEvent) => {
@@ -248,7 +250,12 @@ function Unirse({ info, qr, alUnirse }: { info: InfoMesa; qr: string; alUnirse: 
           </button>
         </div>
       )}
-      <p className="pequeno suave centro">Sin descargar nada. Tu nombre solo lo ve tu mesa.</p>
+      <p className="pequeno suave centro">
+        {responsable
+          ? `${responsable.nombre}, con domicilio en ${responsable.domicilio}, guarda tu nombre, lo que pides y tus pagos para llevar tu cuenta. Puedes usar un apodo. `
+          : "Tu nombre lo ven tu mesa y el personal. Puedes usar un apodo. "}
+        <a href={`/privacidad/${info.aviso.slug}`} target="_blank" rel="noreferrer">Aviso de privacidad</a>
+      </p>
     </form>
   );
 }

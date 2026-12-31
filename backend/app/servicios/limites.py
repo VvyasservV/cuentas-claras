@@ -14,7 +14,7 @@ from datetime import timedelta
 
 from sqlalchemy import case, delete, func
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.modelos import LimiteIntentos
 from app.servicios.sesiones import ErrorSesion
@@ -55,10 +55,21 @@ async def contar(db: AsyncSession, *limites: Limite) -> None:
         nueva |= cuenta == 1
     await db.commit()
     if nueva:
-        await db.execute(delete(LimiteIntentos).where(LimiteIntentos.inicio < func.now() - CONSERVAR))
+        await db.execute(_vencidos())
         await db.commit()
     if pasado:
         raise ErrorSesion("Demasiados intentos. Espera unos minutos y vuelve a probar.", 429)
+
+
+def _vencidos():
+    return delete(LimiteIntentos).where(LimiteIntentos.inicio < func.now() - CONSERVAR)
+
+
+async def purgar(fabrica: async_sessionmaker[AsyncSession]) -> int:
+    async with fabrica() as db:
+        borrados = (await db.execute(_vencidos())).rowcount
+        await db.commit()
+        return borrados
 
 
 async def olvidar(db: AsyncSession, *limites: Limite) -> None:

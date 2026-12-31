@@ -85,3 +85,6 @@ export type PagoResumen = {
   qr_string?: string | null;
   qr_image?: string | null;
 };
+
+/** Quién responde por los datos personales: el restaurante, o quien opera la plataforma. */
+export type Responsable = { nombre: string; domicilio: string; contacto: string };

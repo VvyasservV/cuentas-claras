@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.modelos import IncidenciaCobro, Pago, SesionMesa
 from app.servicios import pagos, sesiones
+from app.servicios.evidencia import resumen
 from app.servicios.pey import ClientePey, PeyError, RespuestaDesconocida, a_centavos
 
 log = logging.getLogger("cuentas.transacciones")
@@ -75,7 +76,7 @@ async def _incidencia(db: AsyncSession, restaurante_id: uuid.UUID, tx: dict[str,
             pey_cobro_id=codi_id,
             monto_centavos=monto(tx),
             moneda=tx.get("currency"),
-            payload=tx,
+            payload=resumen(tx),
             estado="abierta",
             sesion_id=sesion_id,
         )
@@ -106,7 +107,7 @@ async def aplicar_transaccion(db: AsyncSession, restaurante_id: uuid.UUID, tx: d
         # Se mandó a revisión sin evidencia y ahora sí apareció el dinero: queda con el mismo pago.
         pago.pey_transaccion_id = tx_id
         pago.motivo = "pey ya reporta este pago; falta que lo confirmes"
-        pago.resolucion = {"transaccion": tx}
+        pago.resolucion = {"transaccion": resumen(tx)}
         await db.flush()
         return "en_revision"
     if pago.estado in ("pagado", "en_revision"):
@@ -118,7 +119,7 @@ async def aplicar_transaccion(db: AsyncSession, restaurante_id: uuid.UUID, tx: d
         if pago.estado == "pendiente":
             await pagos.liberar(db, pago.id, "en_revision", f"pey reporta {tx.get('amount')} {tx.get('currency')}, no el monto del pago", SISTEMA)
             pago.pey_transaccion_id = tx_id
-            pago.resolucion = {"transaccion": tx}
+            pago.resolucion = {"transaccion": resumen(tx)}
             await db.flush()
             await avisar(db, pago.sesion_id)
             return "en_revision"

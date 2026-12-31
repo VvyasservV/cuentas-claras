@@ -18,7 +18,7 @@ const sesion = (cambios: object = {}) => ({
 });
 const formas = { codi: true, efectivo: true, tarjeta: true, wallet: true, spei: null };
 const info = (cambios: object = {}) => ({
-  restaurante: { nombre: "Doña Lupe", pide_codigo: false }, marca: {}, mesa: { numero: "7" }, movida: false, cobro_a_banco: false, formas,
+  restaurante: { nombre: "Doña Lupe", pide_codigo: false }, marca: {}, mesa: { numero: "7" }, movida: false, cobro_a_banco: false, formas, aviso: { slug: "dona-lupe", responsable: null },
   sesion: sesion(), sesion_activa: true, puede_abrir: true, menu: [], ...cambios,
 });
 const pago = (cambios: object = {}) => ({
@@ -273,4 +273,20 @@ it("avisa que la mesa quedó pagada", async () => {
   responder = () => info({ mesa_autonoma: true, sesion: sesion({ rondas: [], cuenta, pagada_en: "2026-12-30T20:00:00Z" }) });
   await abrir();
   expect(screen.getByText(/La mesa está pagada y tu mesero ya lo sabe/)).toBeTruthy();
+});
+
+it("antes de dar su nombre, quien llega sabe quién lo guarda y dónde leer el aviso", async () => {
+  responder = () => info({ sesion: null, aviso: { slug: "dona-lupe", responsable: { nombre: "Guadalupe de Prueba", domicilio: "Calle Inventada 1, Centro", contacto: "datos@lupe.example" } } });
+  await abrir("/mesa/q1");
+  const nota = screen.getByText(/Guadalupe de Prueba/);
+  expect(nota.textContent).toMatch(/Calle Inventada 1.*lo que pides y tus pagos.*Puedes usar un apodo/s);
+  expect(screen.getByRole("link", { name: "Aviso de privacidad" }).getAttribute("href")).toBe("/privacidad/dona-lupe");
+});
+
+it("sin los datos del responsable, la mesa no promete que solo ella ve el nombre", async () => {
+  responder = () => info({ sesion: null });
+  await abrir("/mesa/q1");
+  expect(screen.queryByText(/solo lo ve tu mesa/)).toBeNull();
+  expect(screen.getByText(/Tu nombre lo ven tu mesa y el personal/)).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Aviso de privacidad" })).toBeTruthy();
 });

@@ -94,6 +94,8 @@ class Restaurante(Base):
     impresion: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
     # Qué se acepta además de CoDi y la cuenta para transferencias (ver servicios/formas_pago.py).
     formas_pago: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
+    # Nombre, domicilio y contacto de quien responde por los datos (servicios/privacidad.py).
+    privacidad: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
     creado_en: Mapped[datetime] = _ahora()
 
 

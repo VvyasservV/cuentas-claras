@@ -18,6 +18,7 @@ from app.dependencias import comensal_actual, config, desde_evento, respuesta_ss
 from app.modelos import Categoria, Comensal, Mesa, Pago, Platillo, SesionMesa
 from app.servicios import cobros, division, limites, marca as marcas, pagos, pedidos, propuestas, sesiones, solicitudes
 from app.servicios.formas_pago import formas_de
+from app.servicios.privacidad import responsable_de
 
 router = APIRouter(prefix="/api", tags=["cliente"])
 
@@ -139,6 +140,7 @@ async def ver_mesa(qr_token: str, request: Request, db: AsyncSession = Depends(s
             **formas_de(restaurante.formas_pago).model_dump(),
         },
         "sesion": await sesiones.snapshot(db, sesion, yo=mio.id) if mio else None,
+        "aviso": {"slug": restaurante.slug, "responsable": responsable_de(restaurante.privacidad)},
         "sesion_activa": sesion is not None,
         "puede_abrir": restaurante.apertura_sesion != "mesero",
         "menu": await _menu(db, restaurante.id),

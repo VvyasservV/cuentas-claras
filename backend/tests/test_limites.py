@@ -4,10 +4,11 @@ import asyncio
 import threading
 import time
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from app import db, seguridad
 from app.modelos import LimiteIntentos
+from app.servicios import limites, limpieza
 from tests.conftest import cliente, configurar
 from tests.test_barrido_aislado import sql
 
@@ -117,3 +118,23 @@ async def test_el_bloqueo_del_codigo_vence_solo(app, datos):
             await otro.post(url, json={"alias": "X"})
         await sql("UPDATE sesion_mesa SET codigo_fallos_desde = codigo_fallos_desde - interval '11 minutes'")
         assert (await otro.post(url, json={"alias": "Beto", "codigo": bueno})).status_code == 200
+
+
+async def claves():
+    async with db.fabrica()() as s:
+        return list(await s.scalars(select(LimiteIntentos.clave)))
+
+
+async def test_los_codigos_de_ip_y_celular_se_borran_aunque_nadie_entre(app):
+    async with db.fabrica()() as s:
+        await limites.contar(s, limites.limite("k", "ip", "viejo", 5, 1), limites.limite("k", "ip", "nuevo", 5, 1))
+        await s.execute(text("UPDATE limite_intentos SET inicio = now() - interval '25 hours' WHERE clave = :c"), {"c": limites.limite("k", "ip", "viejo", 5, 1).clave})
+        await s.commit()
+    tarea = asyncio.create_task(limpieza.ciclo(db.fabrica))
+    try:
+        async with asyncio.timeout(5):
+            while len(await claves()) > 1:
+                await asyncio.sleep(0.02)
+    finally:
+        tarea.cancel()
+    assert await claves() == [limites.limite("k", "ip", "nuevo", 5, 1).clave]
