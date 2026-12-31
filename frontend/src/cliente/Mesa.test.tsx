@@ -108,6 +108,40 @@ it("en el celular manda el cobro al banco y deja el QR a la mano", async () => {
   expect(screen.getByAltText(/QR/)).toBeTruthy();
 });
 
+it("mientras se crea el cobro una silueta ocupa el lugar del QR", async () => {
+  let contestar!: (r: unknown) => void;
+  responder = (l) => (l.metodo === "POST" ? new Promise((r) => { contestar = r; }) : info());
+  await abrir();
+  await click(/^Pagar/);
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Preparando tu QR");
+  expect(document.querySelector(".hueso.qr-vacio")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^Pagar|Un momento/ })).toBeNull();
+  await act(async () => { contestar(pago()); await new Promise((r) => setTimeout(r, 5)); });
+  expect(screen.getByAltText(/QR/)).toBeTruthy();
+  expect(document.querySelector(".hueso")).toBeNull();
+});
+
+it("si el cobro no se crea, regresa a las opciones con lo que ya había elegido", async () => {
+  let contestar!: (r: unknown) => void;
+  responder = (l) => (l.metodo === "POST" ? new Promise((r) => { contestar = r; }) : info());
+  await abrir();
+  fireEvent.click(screen.getByRole("radio", { name: /Toda la mesa/ }));
+  await click(/^Pagar/);
+  await act(async () => { contestar(new Response(JSON.stringify({ detail: "No se pudo generar el QR" }), { status: 502 })); await new Promise((r) => setTimeout(r, 5)); });
+  expect(screen.getByText("No se pudo generar el QR")).toBeTruthy();
+  expect((screen.getByRole("radio", { name: /Toda la mesa/ }) as HTMLInputElement).checked).toBe(true);
+});
+
+it("al mandarlo al banco dice que se está mandando", async () => {
+  responder = (l) => (l.metodo === "POST" ? new Promise(() => {}) : info({ cobro_a_banco: true }));
+  await abrir();
+  fireEvent.change(screen.getByLabelText(/celular/i), { target: { value: "5512345678" } });
+  await click(/Mandar.*banco/);
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Mandando el cobro a tu banco");
+  expect(document.querySelector(".hueso")).toBeTruthy();
+  expect(document.querySelector(".qr-vacio")).toBeNull();
+});
+
 it("al confirmar el banco hay salida y comprobante", async () => {
   responder = (l) => (l.ruta.endsWith("/pagos") ? pago() : l.ruta.endsWith("/pago1") ? pago({ estado: "pagado", pagado_en: "2026-12-30T20:00:00Z" }) : info());
   await abrir();

@@ -76,6 +76,7 @@ export default function Pagar({ info, sesion, acepto, irMenu, irCuenta }: { info
   const [telefono, setTelefono] = useState(""); // vive solo en esta pantalla
   const [pago, setPago] = useState<Pago | null>(null);
   const [enviando, setEnviando] = useState(false);
+  const [creando, setCreando] = useState<Canal | null>(null);
   const operacion = useRef(crearOperacion());
   const pedido = useRef<object | null>(null); // lo que se cobró, para repetirlo con QR
   const saldoMio = sesion.yo ? sesion.cuenta.saldo_a_favor?.[sesion.yo] ?? 0 : 0;
@@ -109,11 +110,12 @@ export default function Pagar({ info, sesion, acepto, irMenu, irCuenta }: { info
   const [falta, setFalta] = useState<"celular" | "monto" | null>(null);
   const campo = useRef<HTMLInputElement>(null);
   const campoMonto = useRef<HTMLInputElement>(null);
-  useAlTitulo(!pago ? "elegir" : confirmado ? "pagado" : estadoReal === "en_revision" ? "revision" : `cobro-${pago.canal}`);
+  useAlTitulo(creando ? "creando" : !pago ? "elegir" : confirmado ? "pagado" : estadoReal === "en_revision" ? "revision" : `cobro-${pago.canal}`);
 
   const cobrar = async (eleccion: object, a?: string) => {
     const cuerpo = { ...eleccion, telefono: a };
     setEnviando(true);
+    setCreando(a ? "banco" : "qr");
     try {
       const r = await api<Pago>(`/api/sesiones/${sesion.id}/pagos`, { method: "POST", json: cuerpo, headers: { "Idempotency-Key": operacion.current.idPara(cuerpo) }, limite: 20_000 });
       if (TERMINADOS.includes(r.estado)) {
@@ -129,6 +131,7 @@ export default function Pagar({ info, sesion, acepto, irMenu, irCuenta }: { info
       aviso(mensajeDe(e, "No se pudo generar el cobro"), true);
     } finally {
       setEnviando(false);
+      setCreando(null);
     }
   };
   const pagar = () => {
@@ -211,6 +214,8 @@ export default function Pagar({ info, sesion, acepto, irMenu, irCuenta }: { info
       </div>
     );
 
+  if (creando) return <Preparando canal={creando} />;
+
   if (pago) return <CobroCodi info={info} pago={pago} estado={estadoReal ?? pago.estado} sesion={sesion} ocupado={enviando} cancelar={cancelar} cambiarAQr={cambiarAQr} progreso={progreso} />;
 
   if (pendienteMio && total <= 0)
@@ -290,6 +295,22 @@ export default function Pagar({ info, sesion, acepto, irMenu, irCuenta }: { info
   );
 }
 
+/** Silueta del cobro mientras pey lo crea: mide lo mismo que el QR para que nada brinque cuando llega. */
+function Preparando({ canal }: { canal: Canal }) {
+  return (
+    <>
+      <header className="barra-mesa" aria-hidden="true"><span className="hueso hueso-linea" /></header>
+      <h1 className="display titulo-l">{canal === "banco" ? "Mandando el cobro a tu banco" : "Preparando tu QR"}</h1>
+      <div className="tarjeta qr-codi" aria-hidden="true">
+        {canal === "qr" && <div className="hueso qr-vacio" />}
+        <div className="hueso hueso-monto" />
+        <div className="hueso hueso-linea" />
+      </div>
+      <p className="suave centro" style={{ margin: 0 }}>Suele tardar unos segundos.</p>
+    </>
+  );
+}
+
 function useQr(pago: Pago) {
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
@@ -339,9 +360,9 @@ function CobroCodi({ info, pago, estado, sesion, ocupado, cancelar, cambiarAQr, 
         <button className="btn btn-fantasma" onClick={cancelar} disabled={ocupado}>← Cambiar</button>
         <span className="pequeno suave mono">Folio {pago.folio}</span>
       </header>
-      <h1 className="display titulo-l">{vencido ? "Este cobro ya venció" : alBanco ? "Abre la app de tu banco" : "Escanea con tu banco"}</h1>
+      <h1 className="display titulo-l">{vencido ? "Este cobro ya venció" : alBanco ? "Abre la app de tu banco" : "Escanea tu QR"}</h1>
       <div className={`tarjeta qr-codi${vencido ? " vencido" : ""}`}>
-        {!alBanco && (qr ? <img src={qr} alt="Código QR de CoDi" /> : <div className="qr-vacio">Generando QR…</div>)}
+        {!alBanco && (qr ? <img src={qr} alt="Código QR de CoDi" /> : !vencido && <div className="hueso qr-vacio" role="status" aria-label="Generando tu QR" />)}
         <span className="mono monto-grande">{pesos(pago.total_centavos)}</span>
         <span className="pequeno suave centro">
           {pago.propina_centavos > 0 && <>Incluye {pesos(pago.propina_centavos)} de propina · </>}
