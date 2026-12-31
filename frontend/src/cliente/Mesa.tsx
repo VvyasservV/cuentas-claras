@@ -7,6 +7,7 @@ import { FondoMarca } from "../ui/marca";
 import { ESTADO_RONDA, type Categoria, type Item, type Platillo, type Sesion } from "../tipos";
 import { Avatar, Hoja, Progreso, SinConexion, useAviso } from "../ui/comun";
 import { RepartirItem } from "../ui/Reparto";
+import { PropuestaDivision } from "./Division";
 import Pagar, { guardarComprobante } from "./Pagar";
 import { useAlTitulo, useRuta } from "./ruta";
 import "./cliente.css";
@@ -18,6 +19,7 @@ export type InfoMesa = {
   /** El QR era de otra mesa y el personal cambió la cuenta de lugar. */
   movida: boolean;
   cobro_a_banco: boolean;
+  mesa_autonoma: boolean;
   simulado: boolean;
   sesion: Sesion | null;
   sesion_activa: boolean;
@@ -31,6 +33,7 @@ export default function Mesa() {
   const [info, setInfo] = useState<InfoMesa | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sesion, setSesion] = useState<Sesion | null>(null);
+  const [acepto, setAcepto] = useState<boolean>();
 
   const cargar = async () => {
     setError(null);
@@ -87,12 +90,20 @@ export default function Mesa() {
     <Pantalla marca={info.marca}>
       <SinConexion conectado={conectado} />
       <Propuestas sesion={sesion} />
+      <PropuestaDivision
+        sesion={sesion}
+        alResponder={(acepta, nueva) => {
+          setSesion((s) => (s && nueva.version < s.version ? s : nueva));
+          setAcepto(acepta);
+          ir("pagar");
+        }}
+      />
       {(info.movida || sesion.mesa.numero !== info.mesa.numero) && (
         <p className="tarjeta-suave" role="status" aria-label="Cambio de mesa" style={{ margin: 0 }}>Tu {info.marca.textos.palabra_mesa.toLowerCase()} ahora es la <b>{sesion.mesa.numero}</b>. Tu cuenta es la misma.</p>
       )}
       {vista === "menu" && <Menu info={info} sesion={sesion} irCarrito={() => ir("carrito")} />}
       {vista === "carrito" && <Carrito info={info} sesion={sesion} volver={() => ir("menu")} irPagar={() => ir("pagar")} aviso={aviso} />}
-      {vista === "pagar" && <Pagar info={info} sesion={sesion} irMenu={() => ir("menu")} irCuenta={() => ir("carrito")} />}
+      {vista === "pagar" && <Pagar info={info} sesion={sesion} acepto={acepto ?? sesion.division?.respuestas?.[sesion.yo ?? ""]} irMenu={() => ir("menu")} irCuenta={() => ir("carrito")} />}
     </Pantalla>
   );
 }

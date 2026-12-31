@@ -46,11 +46,16 @@ export default function Mesero() {
       cambios.current.cancelar();
     };
   }, []);
-  const conectado = useEventos("/api/mesero/eventos", (_tipo, datos) => cambios.current.agregar(...datos.mesas), cargar);
+  const palabra = config.marca.textos.palabra_mesa;
+  const conectado = useEventos("/api/mesero/eventos", (tipo, datos) => {
+    cambios.current.agregar(...datos.mesas);
+    const m = tipo === "sesion.pagada" && mesas.find((x) => x.id === datos.mesas[0]);
+    if (m) aviso(`${palabra} ${m.numero} pagada`);
+  }, cargar);
 
   const mesa = mesas.find((m) => m.id === elegida) ?? null;
   const quieta = (m: MesaPiso) => (m.minutos_sin_movimiento ?? 0) >= SIN_MOVIMIENTO_MIN;
-  const atencion = (m: MesaPiso) => m.estado === "cuenta_pedida" || m.estado === "por_autorizar" || quieta(m) || !!m.sesion?.codigo_bloqueado || !!m.sesion?.rondas.some((r) => r.estado === "listo");
+  const atencion = (m: MesaPiso) => m.estado === "cuenta_pedida" || m.estado === "por_autorizar" || !!m.sesion?.pagada_en || quieta(m) || !!m.sesion?.codigo_bloqueado || !!m.sesion?.rondas.some((r) => r.estado === "listo");
   const visibles = filtro === "atencion" ? mesas.filter(atencion) : mesas;
   const ocupadas = mesas.filter((m) => m.estado !== "libre").length;
   const porCobrar = mesas.reduce((a, m) => a + (m.sesion?.cuenta.saldo_centavos ?? 0), 0);
@@ -73,6 +78,19 @@ export default function Mesero() {
             </button>
           </div>
         </header>
+        <MesasPagadas
+          mesas={mesas}
+          palabra={palabra}
+          cerrar={async (m, id) => {
+            try {
+              await api(`/api/mesero/sesiones/${id}/cerrar`, { method: "POST", json: {} });
+              setCerrada({ id, numero: m.numero });
+            } catch (e) {
+              aviso(e instanceof Error ? e.message : "No se pudo cerrar", true);
+            }
+            await cargar();
+          }}
+        />
         {cerrada && (
           <div className="tarjeta-suave fila aviso-reabrir">
             <span className="pequeno">{config.marca.textos.palabra_mesa} {cerrada.numero} cerrada. ¿Fue un error?</span>
@@ -108,8 +126,8 @@ export default function Mesero() {
               <button key={m.id} className={`mesa-tarjeta ${m.estado}${elegida === m.id ? " elegida" : ""}`} onClick={() => setElegida(m.id)}>
                 <div className="fila">
                   <span className="mesa-num display">{m.numero}</span>
-                  <span className={`etiqueta ${m.estado === "cuenta_pedida" ? "acento" : m.estado === "abierta" ? "exito" : m.estado === "por_autorizar" ? "aviso" : ""}`}>
-                    {ETIQUETA[m.estado]}
+                  <span className={`etiqueta ${s?.pagada_en ? "exito" : m.estado === "cuenta_pedida" ? "acento" : m.estado === "abierta" ? "exito" : m.estado === "por_autorizar" ? "aviso" : ""}`}>
+                    {s?.pagada_en ? "Pagada" : ETIQUETA[m.estado]}
                   </span>
                 </div>
                 {s ? (
@@ -150,6 +168,47 @@ export default function Mesero() {
         />
       )}
     </div>
+  );
+}
+
+/** Las mesas que ya no deben nada. El mesero confirma el cierre; si sobró dinero, primero lo resuelve el dueño. */
+function MesasPagadas({ mesas, palabra, cerrar }: { mesas: MesaPiso[]; palabra: string; cerrar: (m: MesaPiso, sesion: string) => Promise<void> }) {
+  const [cerrando, setCerrando] = useState<string | null>(null);
+  const pagadas = mesas.filter((m) => m.sesion?.pagada_en);
+  if (pagadas.length === 0) return null;
+  return (
+    <section className="pila mesas-pagadas" aria-label="Mesas pagadas" style={{ ["--gap" as string]: "8px" }}>
+      {pagadas.map((m) => {
+        const s = m.sesion!;
+        const sobra = Object.entries(s.cuenta.saldo_a_favor ?? {}).filter(([, v]) => v > 0);
+        return (
+          <div key={m.id} className="tarjeta-suave fila">
+            <span>
+              <b>{palabra} {m.numero} pagada</b>
+              <span className="pequeno suave bloque">
+                {sobra.length
+                  ? `Quedan ${sobra.map(([id, v]) => `${pesos(v)} a favor de ${s.comensales.find((c) => c.id === id)?.alias ?? "alguien"}`).join(" y ")}. El dueño lo resuelve en Pagos antes de cerrar.`
+                  : `${pesos(s.cuenta.pagado_centavos)} de consumo, sin contar la propina`}
+              </span>
+            </span>
+            {sobra.length === 0 && (
+              <button
+                className="btn btn-oscuro"
+                aria-label={`Cerrar ${palabra.toLowerCase()} ${m.numero}`}
+                disabled={cerrando === s.id}
+                onClick={async () => {
+                  setCerrando(s.id);
+                  await cerrar(m, s.id);
+                  setCerrando(null);
+                }}
+              >
+                Cerrar
+              </button>
+            )}
+          </div>
+        );
+      })}
+    </section>
   );
 }
 
@@ -520,7 +579,7 @@ function Cobrar({ sesion, recargar, aviso }: { sesion: Sesion; recargar: () => P
               <b className="mono">{pesos(sesion.division.cuota_centavos)}</b>
             </span>
           )}
-          <EntreCuantos division={sesion.division} personas={personas} setPersonas={setPersonas} acordar={acordar} />
+          <EntreCuantos division={sesion.division} personas={personas} setPersonas={setPersonas} acordar={acordar} proponer={config.ajustes.mesa_autonoma} />
         </div>
       )}
       {opcion === "otra_cantidad" && <input className="entrada mono" inputMode="decimal" placeholder="$0.00" value={otra} onChange={(e) => setOtra(e.target.value)} />}

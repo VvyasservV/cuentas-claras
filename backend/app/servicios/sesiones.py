@@ -134,8 +134,10 @@ async def snapshots(db: AsyncSession, sesiones: list[SesionMesa], para_staff: bo
             "yo": str(yo) if yo else None,
             **detalles[s.id],
         }
+        restaurante = await db.get(Restaurante, s.restaurante_id)
+        datos["pagada_en"] = s.pagada_en.isoformat() if s.pagada_en and restaurante.mesa_autonoma else None
         # Quien ya está en la mesa lo ve para invitar a los demás; si no se pide, no hace falta mostrarlo.
-        if para_staff or (await db.get(Restaurante, s.restaurante_id)).pide_codigo_sesion:
+        if para_staff or restaurante.pide_codigo_sesion:
             datos["codigo_corto"] = s.codigo_corto
         if para_staff:
             datos["codigo_bloqueado"] = codigo_bloqueado(s)
@@ -222,10 +224,37 @@ async def minutos_sin_movimiento(db: AsyncSession, ids: list[uuid.UUID]) -> dict
     return {i: int(segundos // 60) for i, segundos in filas}
 
 
+async def _revisar_pagada(db: AsyncSession, sesion: SesionMesa) -> bool:
+    """Actualiza `pagada_en` y dice si la mesa acaba de quedar pagada. No la cierra: eso lo decide el mesero."""
+    if sesion.estado not in ("abierta", "cuenta_pedida"):
+        return False
+    pagada = (await db.get(Restaurante, sesion.restaurante_id)).mesa_autonoma and await _pagada(db, sesion.id)
+    antes = sesion.pagada_en
+    if pagada != (antes is not None):
+        sesion.pagada_en = datetime.now(timezone.utc) if pagada else None
+        await db.flush()
+    return pagada and antes is None
+
+
+async def _pagada(db: AsyncSession, sesion_id: uuid.UUID) -> bool:
+    """Pidieron algo, no se debe nada, no queda nada en el carrito y ningún cobro puede moverse todavía."""
+    detalle = await consumo.detalle(db, sesion_id)
+    if not detalle["cuenta"]["consumo_centavos"] or detalle["cuenta"]["saldo_centavos"] > 0 or detalle["carrito"]:
+        return False
+    return not await db.scalar(
+        select(Pago.id).where(Pago.sesion_id == sesion_id, Pago.estado.in_(("creando_cobro", "pendiente", "en_revision"))).limit(1)
+    )
+
+
 async def cambio(db: AsyncSession, sesion: SesionMesa, tipo_piso: str = "sesion.actualizada", mesa_anterior: uuid.UUID | None = None) -> None:
     """Sube la versión y avisa a la mesa y al piso. Quien recibe el aviso lee el estado actual."""
     sesion.version += 1
     await db.flush()
+    if await _revisar_pagada(db, sesion):
+        tiempo_real.publicar(
+            db, sesion.restaurante_id, tiempo_real.canal_piso(sesion.restaurante_id), "sesion.pagada",
+            {"sesion_id": str(sesion.id), "mesas": [str(sesion.mesa_id)], "estado": sesion.estado}, sesion.version,
+        )
     tiempo_real.publicar(
         db, sesion.restaurante_id, tiempo_real.canal_sesion(sesion.id), "sesion.snapshot", {"version": sesion.version}, sesion.version
     )

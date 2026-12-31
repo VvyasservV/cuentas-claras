@@ -17,8 +17,8 @@ export type Ronda = { id: string; numero: number; estado: "nuevo" | "preparando"
 
 export type Comensal = { id: string; alias: string; color: string | null; sin_telefono: boolean };
 
-/** Acuerdo de la mesa para dividir. `cuota_centavos` es la siguiente parte por pagar. */
-export type Division = { personas: number; tomadas: number; restantes: number; cuota_centavos: number; acordada_por: string | null };
+/** Acuerdo de la mesa para dividir. `cuota_centavos` es la siguiente parte por pagar. `respuestas` solo viene si el restaurante pide aceptarla. */
+export type Division = { personas: number; tomadas: number; restantes: number; cuota_centavos: number; acordada_por: string | null; respuestas?: Record<string, boolean> };
 
 /** Reparto que espera a que lo acepten quienes pagarían más. `montos` va por comensal. */
 export type Propuesta = { id: string; item_id: string; propuesta_por: string; por_aceptar: string[]; montos: Record<string, number> };
@@ -28,6 +28,7 @@ export type Sesion = {
   mesa: { id: string; numero: string };
   estado: "por_autorizar" | "abierta" | "cuenta_pedida" | "cerrada";
   version: number;
+  pagada_en: string | null;
   comensales: Comensal[];
   yo: string | null;
   carrito: Item[];

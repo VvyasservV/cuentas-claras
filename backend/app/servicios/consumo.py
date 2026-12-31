@@ -13,7 +13,7 @@ from typing import Any
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modelos import AplicacionPago, Division, Item, MovimientoSaldo, Pago, Porcion, PropuestaReparto, Restaurante, Ronda, SesionMesa
+from app.modelos import AplicacionPago, Division, DivisionRespuesta, Item, MovimientoSaldo, Pago, Porcion, PropuestaReparto, Restaurante, Ronda, SesionMesa
 from app.servicios import reparto
 
 
@@ -83,14 +83,16 @@ async def division_activa(db: AsyncSession, sesion_id: uuid.UUID) -> tuple[Divis
 
 
 async def _divisiones_json(db: AsyncSession, ids: list[uuid.UUID], disponible: dict[uuid.UUID, int]) -> dict[uuid.UUID, dict[str, Any]]:
-    divisiones = list(await db.scalars(
-        select(Division)
+    filas = (await db.execute(
+        select(Division, Restaurante.mesa_autonoma)
         .join(SesionMesa, SesionMesa.id == Division.sesion_id)
         .join(Restaurante, Restaurante.id == SesionMesa.restaurante_id)
         .where(Division.sesion_id.in_(ids), Division.terminada_en.is_(None), Restaurante.dividir_por_acuerdo.is_(True))
-    ))
+    )).all()
+    divisiones = [d for d, _ in filas]
     if not divisiones:
         return {}
+    respuestas = await _respuestas(db, [d for d, autonoma in filas if autonoma])
     tomadas = dict((await db.execute(
         select(Pago.division_id, func.count()).where(Pago.division_id.in_([d.id for d in divisiones]), _vigente()).group_by(Pago.division_id)
     )).all())
@@ -105,6 +107,29 @@ async def _divisiones_json(db: AsyncSession, ids: list[uuid.UUID], disponible: d
                 "cuota_centavos": reparto.cuota(disponible[d.sesion_id], restantes),
                 "acordada_por": str(d.acordada_por) if d.acordada_por else None,
             }
+            if d.id in respuestas:
+                resultado[d.sesion_id]["respuestas"] = respuestas[d.id]
+    return resultado
+
+
+async def _respuestas(db: AsyncSession, divisiones: list[Division]) -> dict[uuid.UUID, dict[str, bool]]:
+    """Quién aceptó su parte. Proponer la división o pagar una parte cuenta como aceptar."""
+    if not divisiones:
+        return {}
+    resultado: dict[uuid.UUID, dict[str, bool]] = {d.id: {} for d in divisiones}
+    for division_id, comensal_id, acepta in await db.execute(
+        select(DivisionRespuesta.division_id, DivisionRespuesta.comensal_id, DivisionRespuesta.acepta)
+        .join(Division, Division.id == DivisionRespuesta.division_id)
+        .where(Division.id.in_(resultado), DivisionRespuesta.personas == Division.personas)
+    ):
+        resultado[division_id][str(comensal_id)] = acepta
+    for division_id, comensal_id in await db.execute(
+        select(Pago.division_id, Pago.pagador_id).where(Pago.division_id.in_(resultado), Pago.pagador_id.is_not(None), _vigente())
+    ):
+        resultado[division_id][str(comensal_id)] = True
+    for d in divisiones:
+        if d.acordada_por:
+            resultado[d.id].setdefault(str(d.acordada_por), True)
     return resultado
 
 

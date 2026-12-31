@@ -1,14 +1,5 @@
-import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
-import { cabe, comoDueno, DUENO, entrar, mesaAbierta, pedirAlgo } from "./apoyo";
-
-async function revisar(page: Page, pantalla: string) {
-  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity));
-  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
-  const fallas = violations.flatMap((v) => v.nodes.map((n) => `${v.id}: ${n.target} ${n.any[0]?.message ?? ""}`));
-  expect.soft(fallas, pantalla).toEqual([]);
-  await cabe(page);
-}
+import { expect, test } from "@playwright/test";
+import { comoDueno, DUENO, entrar, mesaAbierta, pedirAlgo, revisar } from "./apoyo";
 
 let api: Awaited<ReturnType<typeof comoDueno>>;
 test.beforeAll(async () => {

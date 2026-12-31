@@ -13,6 +13,7 @@ import { useAlTitulo } from "./ruta";
 type Opcion = "mis_platillos" | "dividir" | "toda_la_cuenta" | "otra_cantidad";
 type Canal = Pago["canal"];
 
+const MESA_PAGADA = "La mesa está pagada y tu mesero ya lo sabe.";
 const TERMINADOS = ["cancelado", "expirado", "fallido"];
 const mensajeDe = (e: unknown, otro: string) => (e instanceof Error ? e.message : otro);
 /** Diez dígitos, con o sin espacios y con o sin +52. */
@@ -56,12 +57,17 @@ function OpcionRadio({ grupo, elegida, elegir, titulo, detalle, monto, inactiva,
   );
 }
 
-export default function Pagar({ info, sesion, irMenu, irCuenta }: { info: InfoMesa; sesion: Sesion; irMenu: () => void; irCuenta: () => void }) {
+export default function Pagar({ info, sesion, acepto, irMenu, irCuenta }: { info: InfoMesa; sesion: Sesion; acepto?: boolean; irMenu: () => void; irCuenta: () => void }) {
   const aviso = useAviso();
   const { mio, total } = disponibles(sesion);
   const deben = Object.values(sesion.cuenta.por_comensal).filter((c) => c.pendiente_centavos > 0).length || 1;
   const { division } = sesion;
-  const [opcion, setOpcion] = useState<Opcion>(division ? "dividir" : mio > 0 ? "mis_platillos" : "dividir");
+  const suya: Opcion = mio > 0 ? "mis_platillos" : acepto === false ? "otra_cantidad" : "dividir";
+  const [opcion, setOpcion] = useState<Opcion>(division && acepto !== false ? "dividir" : suya);
+  useEffect(() => {
+    // Contestó la propuesta con esta pantalla ya abierta.
+    if (acepto !== undefined) setOpcion(acepto ? "dividir" : suya);
+  }, [acepto]); // eslint-disable-line react-hooks/exhaustive-deps
   const [personas, setPersonas] = useState(deben);
   const [otra, setOtra] = useState("");
   const [propina, setPropina] = useState<number>(info.marca.propinas.includes(10) ? 10 : info.marca.propinas[0] ?? 0);
@@ -183,6 +189,7 @@ export default function Pagar({ info, sesion, irMenu, irCuenta }: { info: InfoMe
           <div><dt>Propina</dt><dd className="mono">{pesos(pago.propina_centavos)}</dd></div>
         </dl>
         <div className="tarjeta" style={{ width: "100%" }}>{progreso}</div>
+        {sesion.pagada_en && <p className="negrita centro" role="status">{MESA_PAGADA}</p>}
         {saldoMio > 0 && <p className="pequeno suave centro">Te quedaron <b className="mono">{pesos(saldoMio)}</b> a favor; el restaurante te los devuelve o los guarda como crédito.</p>}
         <div className="pila" style={{ width: "100%", ["--gap" as string]: "8px" }}>
           <button className="btn btn-oscuro btn-bloque" onClick={() => guardarComprobante(info, sesion, pago.id).catch((e) => aviso(mensajeDe(e, "No se pudo guardar"), true))}>Guardar comprobante</button>
@@ -219,7 +226,7 @@ export default function Pagar({ info, sesion, irMenu, irCuenta }: { info: InfoMe
     return (
       <div className="vacio">
         <h1 className="display">{sesion.cuenta.saldo_centavos > 0 ? "Alguien ya lo está pagando" : "No falta nada por pagar"}</h1>
-        <p className="suave">{sesion.cuenta.saldo_centavos > 0 ? "Lo que falta de la cuenta está en otro cobro. Si no se completa, aquí vuelve a aparecer." : "La cuenta de la mesa está al corriente."}</p>
+        <p className="suave">{sesion.cuenta.saldo_centavos > 0 ? "Lo que falta de la cuenta está en otro cobro. Si no se completa, aquí vuelve a aparecer." : sesion.pagada_en ? MESA_PAGADA : "La cuenta de la mesa está al corriente."}</p>
         <button className="btn btn-oscuro" onClick={irCuenta}>Ver la cuenta</button>
       </div>
     );
@@ -237,7 +244,7 @@ export default function Pagar({ info, sesion, irMenu, irCuenta }: { info: InfoMe
         <legend>Qué pagas</legend>
         <OpcionRadio grupo="que" elegida={opcion === "mis_platillos"} elegir={() => setOpcion("mis_platillos")} titulo="Lo mío" detalle={mio > 0 ? "Lo que pediste y tu parte de lo compartido" : "Ya no debes nada de lo tuyo"} monto={pesos(mio)} inactiva={mio <= 0} />
         <OpcionRadio grupo="que" elegida={opcion === "dividir"} elegir={() => setOpcion("dividir")} titulo="Partes iguales" detalle={division ? textoDivision(division) : `Lo que falta, entre ${personas} ${personas === 1 ? "persona" : "personas"}`} monto={pesos(montos.dividir)}>
-          <EntreCuantos division={division} personas={personas} setPersonas={setPersonas} acordar={acordar} />
+          <EntreCuantos division={division} personas={personas} setPersonas={setPersonas} acordar={acordar} proponer={info.mesa_autonoma && sesion.comensales.length > 1} />
         </OpcionRadio>
         <OpcionRadio grupo="que" elegida={opcion === "toda_la_cuenta"} elegir={() => setOpcion("toda_la_cuenta")} titulo="Toda la mesa" detalle="Todo lo que falta de la cuenta" monto={pesos(total)} />
         <OpcionRadio grupo="que" elegida={opcion === "otra_cantidad"} elegir={() => setOpcion("otra_cantidad")} titulo="Otra cantidad" detalle="Tú eliges cuánto" monto={otra ? pesos(montos.otra_cantidad) : undefined}>

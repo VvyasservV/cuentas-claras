@@ -65,7 +65,7 @@ function Contador({ valor, minimo, cambiar }: { valor: number; minimo: number; c
  * Entre cuántos se divide. Sin acuerdo, el número es de esta pantalla y el primer pago lo fija para
  * todos; con acuerdo, se muestra el de la mesa y cambiarlo lo cambia para todos.
  */
-export function EntreCuantos({ division, personas, setPersonas, acordar }: { division: Division | null; personas: number; setPersonas: (n: number) => void; acordar: (personas: number) => Promise<boolean> }) {
+export function EntreCuantos({ division, personas, setPersonas, acordar, proponer }: { division: Division | null; personas: number; setPersonas: (n: number) => void; acordar: (personas: number) => Promise<boolean>; proponer?: boolean }) {
   const [nuevo, setNuevo] = useState<number | null>(null);
   const [enviando, setEnviando] = useState(false);
   const cuota = division?.cuota_centavos;
@@ -77,7 +77,27 @@ export function EntreCuantos({ division, personas, setPersonas, acordar }: { div
     anterior.current = cuota;
   }, [cuota]);
 
-  if (!division) return <Contador valor={personas} minimo={1} cambiar={setPersonas} />;
+  if (!division)
+    return (
+      <span className="pila" style={{ ["--gap" as string]: "8px" }}>
+        <Contador valor={personas} minimo={1} cambiar={setPersonas} />
+        {proponer && (
+          <button
+            type="button"
+            className="btn btn-contorno btn-chico"
+            style={{ alignSelf: "flex-start" }}
+            disabled={enviando}
+            onClick={async () => {
+              setEnviando(true);
+              await acordar(personas);
+              setEnviando(false);
+            }}
+          >
+            Proponer a la mesa
+          </button>
+        )}
+      </span>
+    );
   if (nuevo === null)
     return (
       <span className="pila" style={{ ["--gap" as string]: "4px" }}>
@@ -107,5 +127,12 @@ export function EntreCuantos({ division, personas, setPersonas, acordar }: { div
   );
 }
 
+function textoRespuestas(d: Division) {
+  if (!d.respuestas) return "";
+  const todas = Object.values(d.respuestas);
+  const no = todas.filter((r) => !r).length;
+  return ` · ${Math.min(todas.length - no, d.personas)} de ${d.personas} aceptaron${no ? ` · ${no} ${no === 1 ? "paga" : "pagan"} de otra forma` : ""}`;
+}
+
 export const textoDivision = (d: Division) =>
-  d.tomadas === 0 ? `La mesa acordó dividir entre ${d.personas}` : `Entre ${d.personas} · ${d.restantes === 1 ? "queda 1 parte" : `quedan ${d.restantes} partes`}`;
+  (d.tomadas === 0 ? `${d.respuestas ? "Dividir" : "La mesa acordó dividir"} entre ${d.personas}` : `Entre ${d.personas} · ${d.restantes === 1 ? "queda 1 parte" : `quedan ${d.restantes} partes`}`) + textoRespuestas(d);

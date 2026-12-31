@@ -49,6 +49,7 @@ async def ver_config(staff: UsuarioStaff = Depends(staff_actual), db: AsyncSessi
             "comensal_puede_enviar": r.comensal_puede_enviar,
             "pide_codigo_sesion": r.pide_codigo_sesion,
             "dividir_por_acuerdo": r.dividir_por_acuerdo,
+            "mesa_autonoma": r.mesa_autonoma,
             "max_unidades_ronda": r.max_unidades_ronda,
         },
     }
@@ -82,6 +83,7 @@ class Ajustes(BaseModel):
     comensal_puede_enviar: bool | None = None
     pide_codigo_sesion: bool | None = None
     dividir_por_acuerdo: bool | None = None
+    mesa_autonoma: bool | None = None
     max_unidades_ronda: int | None = Field(default=None, ge=1, le=1000)  # vacío = sin tope
 
 

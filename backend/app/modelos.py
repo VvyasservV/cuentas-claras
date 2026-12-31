@@ -82,6 +82,8 @@ class Restaurante(Base):
     max_unidades_ronda: Mapped[int | None] = mapped_column(Integer, default=40)
     # Apagado: cada pantalla manda su propio número de personas al dividir, como antes.
     dividir_por_acuerdo: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    # Cada quien acepta su parte desde su celular y el mesero recibe un aviso cuando la mesa está pagada.
+    mesa_autonoma: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # pey pide al menos 360 s; 10 min por defecto (decisión del 12 dic).
     vigencia_qr_s: Mapped[int] = mapped_column(Integer, default=600, server_default="600")
     # Ofrece mandar el cobro CoDi como notificación al banco del comensal, además del QR.
@@ -186,6 +188,8 @@ class SesionMesa(Base):
     version: Mapped[int] = mapped_column(Integer, default=1)
     # Llegó dinero después de cerrar: el dueño lo revisa; la mesa no se reabre sola.
     requiere_ajuste: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # Desde cuándo no falta nada por pagar; vacío otra vez si piden algo más. Solo con `mesa_autonoma`.
+    pagada_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     abierta_por_staff: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("usuario_staff.id"))
     cerrada_por_staff: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("usuario_staff.id"))
     motivo_cierre: Mapped[str | None] = mapped_column(Text)
@@ -310,6 +314,18 @@ class Division(Base):
     acordada_por: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("comensal.id"))  # vacío = el mesero
     creada_en: Mapped[datetime] = _ahora()
     terminada_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class DivisionRespuesta(Base):
+    """Quién aceptó su parte. Vale para el número de personas que vio: si cambia, hay que responder otra vez."""
+
+    __tablename__ = "division_respuesta"
+
+    division_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("division.id"), primary_key=True)
+    comensal_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("comensal.id"), primary_key=True)
+    personas: Mapped[int] = mapped_column(Integer)
+    acepta: Mapped[bool] = mapped_column(Boolean)
+    en: Mapped[datetime] = _ahora()
 
 
 class Pago(Base):

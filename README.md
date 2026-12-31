@@ -2,6 +2,8 @@
 
 Al final de la comida, la mesa espera la cuenta, hace cuentas y espera la terminal. Aquí cada quien escanea el QR de la mesa, pide desde su celular y paga su parte con CoDi. La cocina, el mesero y el dueño ven lo mismo en el momento.
 
+![Ana y Beto piden, dividen la cuenta y pagan cada quien desde su celular; el mesero ve la mesa pagada](docs/recorrido.gif)
+
 ## Pruébalo
 
 Con Docker, desde la carpeta del repositorio:
@@ -44,10 +46,12 @@ Las decisiones que más pesan, con lo que cuesta cada una:
 4. [Tiempo real con SSE y Postgres](docs/decisiones/0004-tiempo-real-sobre-postgres.md)
 5. [Las reglas del dinero también están en la base](docs/decisiones/0005-reglas-del-dinero-en-la-base.md)
 6. [Las migraciones no rompen la versión anterior](docs/decisiones/0006-migraciones-en-dos-pasos.md)
+7. [La mesa se cobra sola, pero la cierra el mesero](docs/decisiones/0007-la-mesa-se-cobra-sola.md)
 
 ## Qué hace y qué falta
 
 - Los comensales piden juntos, comparten platillos y dividen la cuenta por platillo, en partes iguales o por monto.
+- Si el dueño lo enciende, la mesa se cobra sola: alguien propone entre cuántos dividir, cada quien acepta su parte y el mesero recibe un aviso cuando ya no falta nada.
 - Se paga con CoDi por QR o por notificación al banco. El mesero también registra efectivo y terminal.
 - El dueño cambia menú, marca, personal y accesos, y resuelve los pagos que necesitan revisión.
 

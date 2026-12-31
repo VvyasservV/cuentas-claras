@@ -10,6 +10,7 @@ export type Ajustes = {
   pide_codigo_sesion: boolean;
   comensal_puede_enviar: boolean;
   dividir_por_acuerdo: boolean;
+  mesa_autonoma: boolean;
   max_unidades_ronda: number | null;
 };
 export type Config = { restaurante: { nombre: string; slug: string }; marca: Marca; impresion: Impresion; ajustes: Ajustes };

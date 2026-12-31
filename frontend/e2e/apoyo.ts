@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, request, type Page } from "@playwright/test";
 
 const { baseURL } = { baseURL: process.env.E2E_URL ?? "http://127.0.0.1:8000" };
@@ -45,4 +46,13 @@ export async function pedirAlgo(page: Page) {
 /** Nada se sale a los lados y la acción principal queda a la vista. */
 export async function cabe(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), page.url()).toBeLessThanOrEqual(0);
+}
+
+/** Lo que axe puede comprobar de WCAG 2.2 AA, y que la pantalla quepa. */
+export async function revisar(page: Page, pantalla: string) {
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity));
+  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  const fallas = violations.flatMap((v) => v.nodes.map((n) => `${v.id}: ${n.target} ${n.any[0]?.message ?? ""}`));
+  expect.soft(fallas, pantalla).toEqual([]);
+  await cabe(page);
 }

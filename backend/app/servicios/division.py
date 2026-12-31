@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modelos import Division, Restaurante, SesionMesa
+from app.modelos import Division, DivisionRespuesta, Restaurante, SesionMesa
 from app.servicios import consumo
 from app.servicios.sesiones import Actor, ErrorSesion, auditar, bloquear_sesion, cambio
 
@@ -68,3 +68,24 @@ async def acordar(db: AsyncSession, sesion_id: uuid.UUID, personas: int, actor: 
     await cambio(db, sesion)
     await db.commit()
     return division
+
+
+async def responder(db: AsyncSession, sesion_id: uuid.UUID, comensal_id: uuid.UUID, personas: int, acepta: bool) -> None:
+    """Un comensal acepta su parte, o avisa que pagará de otra forma. No detiene el pago de los demás."""
+    sesion = await bloquear_sesion(db, sesion_id)
+    if not (await db.get(Restaurante, sesion.restaurante_id)).mesa_autonoma:
+        raise ErrorSesion("Este restaurante no pide aceptar la división")
+    division, tomadas = await consumo.division_activa(db, sesion.id)
+    if sesion.estado not in ("abierta", "cuenta_pedida") or division is None or tomadas >= division.personas:
+        raise ErrorSesion("Ya no hay una división por aceptar")
+    if division.personas != personas:
+        raise ErrorSesion(f"La división cambió: ahora es entre {division.personas}")
+    respuesta = await db.get(DivisionRespuesta, (division.id, comensal_id))
+    if respuesta is None:
+        respuesta = DivisionRespuesta(division_id=division.id, comensal_id=comensal_id)
+        db.add(respuesta)
+    elif (respuesta.personas, respuesta.acepta) == (personas, acepta):
+        return
+    respuesta.personas, respuesta.acepta, respuesta.en = personas, acepta, datetime.now(timezone.utc)
+    await cambio(db, sesion)
+    await db.commit()

@@ -45,6 +45,11 @@ class Dividir(BaseModel):
     personas: int = Field(ge=1, le=50)
 
 
+class RespuestaDivision(BaseModel):
+    personas: int = Field(ge=1, le=50)  # el número que veía al responder
+    acepta: bool
+
+
 class PagoCodi(BaseModel):
     """Lo que elige el comensal. El monto final lo calcula el servidor al confirmar."""
 
@@ -117,6 +122,7 @@ async def ver_mesa(qr_token: str, request: Request, db: AsyncSession = Depends(s
         "mesa": {"numero": mesa.numero},
         "movida": movida,
         "cobro_a_banco": restaurante.cobro_a_banco,
+        "mesa_autonoma": restaurante.mesa_autonoma and restaurante.dividir_por_acuerdo,
         "simulado": config(request).pey_modo == "simulado",
         "sesion": await sesiones.snapshot(db, sesion, yo=mio.id) if mio else None,
         "sesion_activa": sesion is not None,
@@ -234,6 +240,13 @@ async def acordar_division(sesion_id: uuid.UUID, datos: Dividir, db: AsyncSessio
     """Entre cuántos se divide lo que falta. Vale para toda la mesa."""
     await _sesion_del_comensal(db, sesion_id, yo)
     await division.acordar(db, sesion_id, datos.personas, sesiones.Actor("comensal", yo.id))
+    return await _responder(db, sesion_id, yo)
+
+
+@router.post("/sesiones/{sesion_id}/division/respuesta")
+async def responder_division(sesion_id: uuid.UUID, datos: RespuestaDivision, db: AsyncSession = Depends(sesion_db), yo: Comensal | None = Depends(comensal_actual)):
+    await _sesion_del_comensal(db, sesion_id, yo)
+    await division.responder(db, sesion_id, yo.id, datos.personas, datos.acepta)
     return await _responder(db, sesion_id, yo)
 
 

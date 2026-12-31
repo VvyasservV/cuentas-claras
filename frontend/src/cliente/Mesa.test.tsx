@@ -136,3 +136,58 @@ it("el botón de simular solo sale en la demo", async () => {
   await click(/Simular/);
   expect(llamadas.at(-1)!.ruta).toBe("/api/dev/pagos/pago1/simular");
 });
+
+const cuatro = ["ana", "beto", "caro", "dani"].map((id) => ({ id, alias: id[0].toUpperCase() + id.slice(1), color: null, sin_telefono: false }));
+const division = (cambios: object = {}) => ({ personas: 4, tomadas: 0, restantes: 4, cuota_centavos: 6000, acordada_por: "beto", respuestas: { beto: true }, ...cambios });
+
+it("al proponer dividir, cada celular dice quién propone y cuánto le toca", async () => {
+  const propuesta = sesion({ comensales: cuatro, division: division() });
+  responder = (l) => (l.ruta.endsWith("/respuesta") ? propuesta : info({ mesa_autonoma: true, sesion: propuesta }));
+  await abrir("/mesa/q1");
+  const tarjeta = screen.getByRole("region", { name: "División por aceptar" });
+  expect(tarjeta.textContent).toContain("Beto propone dividir entre 4: te tocan $60.00");
+  await click("Aceptar y pagar");
+  expect(llamadas.at(-1)).toMatchObject({ ruta: "/api/sesiones/s1/division/respuesta", cuerpo: { personas: 4, acepta: true } });
+  expect((screen.getByRole("radio", { name: /Partes iguales/ }) as HTMLInputElement).checked).toBe(true);
+});
+
+it("quien prefiere pagar de otra forma no queda atorado", async () => {
+  responder = (l) => (l.ruta.endsWith("/respuesta") ? sesion({ comensales: cuatro, division: division({ respuestas: { beto: true, ana: false } }) }) : info({ mesa_autonoma: true, sesion: sesion({ comensales: cuatro, division: division() }) }));
+  await abrir();
+  await click("Pagar de otra forma");
+  expect(llamadas.at(-1)!.cuerpo).toEqual({ personas: 4, acepta: false });
+  expect((screen.getByRole("radio", { name: /Lo mío/ }) as HTMLInputElement).checked).toBe(true);
+});
+
+it("no se le pide aceptar a quien ya respondió o ya pagó", async () => {
+  responder = () => info({ mesa_autonoma: true, sesion: sesion({ comensales: cuatro, division: division({ respuestas: { ana: true, beto: true, caro: false } }) }) });
+  await abrir();
+  expect(screen.queryByRole("region", { name: "División por aceptar" })).toBeNull();
+  expect(screen.getByText(/2 de 4 aceptaron · 1 paga de otra forma/)).toBeTruthy();
+  await act(async () => FuenteFalsa.ultima().mandar("sesion.snapshot", sesion({
+    version: 2, comensales: cuatro, division: division(),
+    pagos: [{ id: "x", pagador_id: "ana", beneficiario_id: null, metodo: "efectivo", estado: "pagado", monto_consumo_centavos: 1, propina_centavos: 0 }],
+  })));
+  expect(screen.queryByRole("region", { name: "División por aceptar" })).toBeNull();
+});
+
+it("se propone a la mesa antes de pagar, si el restaurante lo usa", async () => {
+  responder = () => info({ mesa_autonoma: true, sesion: sesion({ comensales: cuatro }) });
+  await abrir();
+  fireEvent.click(screen.getByRole("radio", { name: /Partes iguales/ }));
+  await click("Más personas");
+  await click("Proponer a la mesa");
+  expect(llamadas.at(-1)).toMatchObject({ ruta: "/api/sesiones/s1/division", cuerpo: { personas: 2 } });
+  cleanup();
+  responder = () => info({ sesion: sesion({ comensales: cuatro }) });
+  await abrir();
+  fireEvent.click(screen.getByRole("radio", { name: /Partes iguales/ }));
+  expect(screen.queryByRole("button", { name: "Proponer a la mesa" })).toBeNull();
+});
+
+it("avisa que la mesa quedó pagada", async () => {
+  const cuenta = { ...sesion().cuenta, pagado_centavos: 24000, saldo_centavos: 0 };
+  responder = () => info({ mesa_autonoma: true, sesion: sesion({ rondas: [], cuenta, pagada_en: "2026-12-30T20:00:00Z" }) });
+  await abrir();
+  expect(screen.getByText(/La mesa está pagada y tu mesero ya lo sabe/)).toBeTruthy();
+});

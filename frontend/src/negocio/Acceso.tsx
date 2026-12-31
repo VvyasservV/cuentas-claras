@@ -29,7 +29,7 @@ export default function Acceso() {
       setEnviando(false);
     }
   };
-  const interruptor = (campo: "pide_codigo_sesion" | "comensal_puede_enviar" | "dividir_por_acuerdo", titulo: string, detalle: string) => (
+  const interruptor = (campo: "pide_codigo_sesion" | "comensal_puede_enviar" | "dividir_por_acuerdo" | "mesa_autonoma", titulo: string, detalle: string) => (
     <label className="interruptor-fila">
       <span>{titulo}<span className="pequeno suave bloque">{detalle}</span></span>
       <input type="checkbox" role="switch" checked={ajustes[campo]} disabled={enviando} onChange={(e) => guardar({ [campo]: e.target.checked })} />
@@ -53,6 +53,7 @@ export default function Acceso() {
         {interruptor("pide_codigo_sesion", "Pedir un código para unirse", "Son 4 números. Los ven el mesero y quienes ya están en la mesa.")}
         {interruptor("comensal_puede_enviar", "Los clientes mandan sus pedidos a cocina", "Si lo apagas, arman el carrito y el mesero lo envía.")}
         {interruptor("dividir_por_acuerdo", "Dividir la cuenta con un número por mesa", "Si lo apagas, cada celular elige entre cuántos divide.")}
+        {interruptor("mesa_autonoma", "La mesa se cobra sola", "Cada quien acepta su parte en su celular y el mesero recibe un aviso cuando ya no falta nada. Él confirma el cierre.")}
       </section>
 
       <section className="pila" style={{ ["--gap" as string]: "4px" }}>
