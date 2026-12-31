@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { useAviso } from "../ui/comun";
 import { useNegocio, type Ajustes } from "./contexto";
+import DatosAviso from "./DatosAviso";
 
 const APERTURAS: { valor: Ajustes["apertura_sesion"]; titulo: string; detalle: string }[] = [
   { valor: "cliente_autorizado", titulo: "El cliente escanea y el mesero autoriza", detalle: "Recomendado. Nada llega a cocina hasta que alguien del equipo confirma que hay gente en la mesa." },
@@ -80,6 +81,8 @@ export default function Acceso() {
           </form>
         )}
       </section>
+
+      <DatosAviso slug={config.restaurante.slug} />
     </div>
   );
 }

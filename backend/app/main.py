@@ -12,7 +12,7 @@ from sqlalchemy import text
 
 from app import config as cfg_mod, db, registros
 from app.cabeceras import Cabeceras
-from app.rutas import auth, cliente, cocina, desarrollo, imagenes, mesero, panel, personal, webhooks
+from app.rutas import auth, cliente, cocina, desarrollo, imagenes, mesero, panel, personal, privacidad, webhooks
 from app.servicios import conciliacion, tiempo_real, vigilancia
 from app.servicios.cobros import fabrica_pey
 from app.servicios.sesiones import ErrorSesion
@@ -71,6 +71,7 @@ def crear_app(config: cfg_mod.Config | None = None) -> FastAPI:
     app.include_router(personal.router)
     app.include_router(webhooks.router)
     app.include_router(imagenes.router)
+    app.include_router(privacidad.router)
     if config.pey_modo == "simulado":
         app.include_router(desarrollo.router)
     _servir_frontend(app, config.frontend_dir)

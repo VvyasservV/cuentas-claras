@@ -12,7 +12,7 @@ import Mesa from "./cliente/Mesa";
 const espera = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
 const platillo = { id: "x", nombre: "Pizza", descripcion: "", precio_centavos: 24000, foto_url: null, disponible: true };
 const info = (marca: object, sesion: object | null = null) => ({
-  restaurante: { nombre: "Doña Lupe", pide_codigo: false }, marca, mesa: { numero: "7" }, movida: false, cobro_a_banco: false,
+  restaurante: { nombre: "Doña Lupe", pide_codigo: false }, marca, mesa: { numero: "7" }, movida: false, aviso: { slug: "x", responsable: null }, cobro_a_banco: false,
   formas: { codi: true, efectivo: true, tarjeta: true, wallet: true, spei: null }, sesion, sesion_activa: true, puede_abrir: true,
   menu: [{ id: "c", nombre: "Fuertes", platillos: [platillo] }],
 });

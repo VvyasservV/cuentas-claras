@@ -35,6 +35,7 @@ body {
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 :focus-visible { outline: 3px solid color-mix(in oklab, var(--acento) 70%, transparent); outline-offset: 2px; }
+a { color: inherit; } /* el azul del navegador no se lee sobre un fondo oscuro */
 img { max-width: 100%; display: block; }
 
 .display { font-family: var(--f-display); font-weight: 400; letter-spacing: -0.01em; line-height: 1.02; margin: 0; }

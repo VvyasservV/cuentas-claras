@@ -37,6 +37,10 @@ class Config:
     # "avisos": Postgres despierta a las pantallas (LISTEN/NOTIFY). "sondeo": preguntan cada segundo;
     # hace falta si la conexión pasa por un pooler que no conserva la sesión, como pgbouncer.
     tiempo_real: str = field(default_factory=lambda: os.environ.get("TIEMPO_REAL", "avisos"))
+    # Quien opera este servidor, para el aviso de privacidad de las cuentas del personal.
+    privacidad_responsable: str = field(default_factory=lambda: os.environ.get("PRIVACIDAD_RESPONSABLE", "").strip())
+    privacidad_domicilio: str = field(default_factory=lambda: os.environ.get("PRIVACIDAD_DOMICILIO", "").strip())
+    privacidad_contacto: str = field(default_factory=lambda: os.environ.get("PRIVACIDAD_CONTACTO", "").strip())
     # "json": una línea por suceso, para un servidor. "texto": para leerlo en la terminal.
     registros: str = field(default_factory=lambda: os.environ.get("REGISTROS", "texto"))
 
