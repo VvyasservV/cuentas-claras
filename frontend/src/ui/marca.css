@@ -16,15 +16,36 @@
 .fondo-imagen { background-size: cover; background-position: center; transform: scale(1.06); }
 .fondo-velo { background: var(--fondo); }
 .fondo-degradado { background: linear-gradient(160deg, color-mix(in oklab, var(--acento) 22%, transparent), transparent 55%, color-mix(in oklab, var(--secundario) 18%, transparent)); }
-.fondo-patron { opacity: 0.5; }
-.patron-puntos { background-image: radial-gradient(color-mix(in oklab, var(--tinta) 18%, transparent) 1.2px, transparent 1.4px); background-size: 18px 18px; }
-.patron-lineas { background-image: repeating-linear-gradient(45deg, color-mix(in oklab, var(--tinta) 9%, transparent) 0 1px, transparent 1px 14px); }
-.patron-cuadricula { background-image: linear-gradient(color-mix(in oklab, var(--tinta) 8%, transparent) 1px, transparent 1px), linear-gradient(90deg, color-mix(in oklab, var(--tinta) 8%, transparent) 1px, transparent 1px); background-size: 24px 24px; }
-.patron-papel { background-image: radial-gradient(color-mix(in oklab, var(--tinta) 10%, transparent) 0.6px, transparent 0.8px), radial-gradient(color-mix(in oklab, var(--tinta) 6%, transparent) 0.6px, transparent 0.8px); background-size: 7px 7px, 11px 11px; background-position: 0 0, 3px 5px; }
+.degradado-radial { background: radial-gradient(120% 70% at 50% 0%, color-mix(in oklab, var(--acento) 30%, transparent), transparent 70%); }
+.degradado-amanecer { background: linear-gradient(to top, color-mix(in oklab, var(--acento) 30%, transparent), color-mix(in oklab, var(--secundario) 16%, transparent) 35%, transparent 70%); }
+/* Todos los dibujos usan --patron (color) y --pt (tamaño). */
+.fondo-patron { --pt: var(--patron-tamano, 1); --p: var(--patron, var(--tinta)); opacity: var(--patron-fuerza, 0.5); }
+.patron-puntos { background-image: radial-gradient(color-mix(in oklab, var(--p) 18%, transparent) calc(1.2px * var(--pt)), transparent calc(1.4px * var(--pt))); background-size: calc(18px * var(--pt)) calc(18px * var(--pt)); }
+.patron-lineas { background-image: repeating-linear-gradient(45deg, color-mix(in oklab, var(--p) 9%, transparent) 0 1px, transparent 1px calc(14px * var(--pt))); }
+.patron-cuadricula { background-image: linear-gradient(color-mix(in oklab, var(--p) 8%, transparent) 1px, transparent 1px), linear-gradient(90deg, color-mix(in oklab, var(--p) 8%, transparent) 1px, transparent 1px); background-size: calc(24px * var(--pt)) calc(24px * var(--pt)); }
+.patron-papel { background-image: radial-gradient(color-mix(in oklab, var(--p) 10%, transparent) 0.6px, transparent 0.8px), radial-gradient(color-mix(in oklab, var(--p) 6%, transparent) 0.6px, transparent 0.8px); background-size: calc(7px * var(--pt)) calc(7px * var(--pt)), calc(11px * var(--pt)) calc(11px * var(--pt)); background-position: 0 0, 3px 5px; }
+.patron-mantel { --c: color-mix(in oklab, var(--p) 16%, transparent); --l: calc(40px * var(--pt)); background-image: linear-gradient(var(--c) 50%, transparent 50%), linear-gradient(90deg, var(--c) 50%, transparent 50%); background-size: var(--l) var(--l); }
+.patron-azulejo { --c: color-mix(in oklab, var(--p) 22%, transparent); --l: calc(48px * var(--pt)); background-image: radial-gradient(circle at 0 0, transparent 38%, var(--c) 39% 43%, transparent 44%), radial-gradient(circle at 100% 0, transparent 38%, var(--c) 39% 43%, transparent 44%), radial-gradient(circle at 0 100%, transparent 38%, var(--c) 39% 43%, transparent 44%), radial-gradient(circle at 100% 100%, transparent 38%, var(--c) 39% 43%, transparent 44%), radial-gradient(circle, var(--c) 9%, transparent 10%); background-size: var(--l) var(--l); }
+.patron-ondas { --c: color-mix(in oklab, var(--p) 20%, transparent); --l: calc(36px * var(--pt)); background-image: radial-gradient(circle at 50% 100%, transparent 44%, var(--c) 45% 49%, transparent 50%), radial-gradient(circle at 50% 100%, transparent 24%, var(--c) 25% 29%, transparent 30%); background-size: var(--l) calc(var(--l) / 2); }
+.patron-zigzag { --c: color-mix(in oklab, var(--p) 16%, transparent); --l: calc(28px * var(--pt)); background-image: linear-gradient(135deg, var(--c) 25%, transparent 25%), linear-gradient(225deg, var(--c) 25%, transparent 25%); background-size: var(--l) var(--l); }
+.patron-rombos { --c: color-mix(in oklab, var(--p) 14%, transparent); --l: calc(30px * var(--pt)); background-image: linear-gradient(45deg, var(--c) 25%, transparent 25% 75%, var(--c) 75%); background-size: var(--l) var(--l); }
+.patron-ladrillos { --c: color-mix(in oklab, var(--p) 18%, transparent); --l: calc(48px * var(--pt)); --v: conic-gradient(from 270deg at 1.5px 50%, var(--c) 90deg, transparent 0); background-image: linear-gradient(var(--c) 1.5px, transparent 1.5px), var(--v), var(--v); background-size: var(--l) calc(var(--l) / 2), var(--l) var(--l), var(--l) var(--l); background-position: 0 0, 0 0, calc(var(--l) / 2) calc(var(--l) / 2); }
+.patron-rayas { background-image: repeating-linear-gradient(90deg, color-mix(in oklab, var(--p) 12%, transparent) 0 calc(18px * var(--pt)), transparent calc(18px * var(--pt)) calc(36px * var(--pt))); }
+.patron-confeti { --a: color-mix(in oklab, var(--acento) 55%, transparent); --b: color-mix(in oklab, var(--secundario) 55%, transparent); --c: color-mix(in oklab, var(--p) 40%, transparent); --l: calc(70px * var(--pt)); background-image: radial-gradient(circle at 20% 25%, var(--a) 3px, transparent 3.5px), radial-gradient(circle at 75% 15%, var(--b) 2px, transparent 2.5px), radial-gradient(circle at 55% 65%, var(--c) 2.5px, transparent 3px), radial-gradient(circle at 10% 85%, var(--b) 3px, transparent 3.5px), radial-gradient(circle at 88% 80%, var(--a) 2px, transparent 2.5px); background-size: var(--l) var(--l); }
+/* --- Marca de agua --- */
+.agua { display: grid; pointer-events: none; }
+.fondo-marca > .agua-mosaico { inset: -30%; grid-template-columns: repeat(auto-fill, minmax(var(--paso), 1fr)); grid-auto-rows: var(--paso); }
+.agua i { width: var(--tam); height: var(--tam); margin: auto; display: grid; place-items: center; rotate: var(--giro); background: center / contain no-repeat; font: 400 calc(var(--tam) * 1.5 / var(--largo)) / 1 var(--f-display); white-space: nowrap; color: var(--tinta); }
+.agua-esquina { align-items: end; }
+.agua-esquina i { margin: 0 14px 90px auto; }
 .fondo-vivo { background: linear-gradient(120deg, color-mix(in oklab, var(--acento) 26%, transparent), color-mix(in oklab, var(--secundario) 22%, transparent), transparent, color-mix(in oklab, var(--acento) 18%, transparent)); background-size: 300% 300%; animation: fondo-vivo calc(14s * var(--vel, 1)) ease-in-out infinite alternate; }
 @keyframes fondo-vivo { from { background-position: 0% 30%; } to { background-position: 100% 70%; } }
-.fondo-particulas i { position: absolute; bottom: -60px; border-radius: 999px; background: color-mix(in oklab, var(--acento) 22%, transparent); animation: subir-particula linear infinite; }
-.fondo-particulas.destellos i { background: var(--secundario); box-shadow: 0 0 10px var(--secundario); opacity: 0.7; }
+.fondo-particulas i { position: absolute; bottom: -60px; width: var(--s); height: var(--s); border-radius: 999px; background: color-mix(in oklab, var(--acento) 22%, transparent); animation: subir-particula linear infinite; }
+.fondo-particulas.destellos i { width: 6px; height: 6px; background: var(--secundario); box-shadow: 0 0 10px var(--secundario); opacity: 0.7; }
+.fondo-particulas.vapor i { width: calc(var(--s) * 2); height: calc(var(--s) * 3); background: color-mix(in oklab, var(--tinta) 12%, transparent); filter: blur(14px); }
+.fondo-particulas.emoji i { background: none; font-style: normal; font-size: 24px; opacity: 0.6; }
+.fondo-particulas.petalos i { bottom: auto; top: -30px; width: 14px; height: 10px; border-radius: 80% 10% 80% 10%; background: color-mix(in oklab, var(--acento) 45%, transparent); animation-name: caer-petalo !important; }
+@keyframes caer-petalo { from { transform: translate(0, 0) rotate(0); opacity: 0; } 12% { opacity: 1; } to { transform: translate(60px, 110vh) rotate(420deg); opacity: 0; } }
 @keyframes subir-particula { from { transform: translateY(0) scale(0.8); opacity: 0; } 15% { opacity: 1; } to { transform: translateY(-115vh) scale(1.1); opacity: 0; } }
 .fondo-marca.contenido .fondo-particulas i { animation-name: subir-particula-caja; }
 @keyframes subir-particula-caja { from { transform: translateY(0); opacity: 0; } 15% { opacity: 1; } to { transform: translateY(-700px); opacity: 0; } }
@@ -97,7 +118,10 @@
 .celebracion.confeti i { width: 9px; height: 14px; border-radius: 2px; }
 .celebracion.chispas i { width: 6px; height: 6px; border-radius: 999px; top: 60%; animation-name: cc-chispa; animation-duration: 1.4s; }
 .celebracion.emoji span { font-size: 30px; }
+.celebracion img { position: absolute; top: -60px; width: 44px; height: 44px; object-fit: contain; animation: cc-caer 2.8s cubic-bezier(0.25, 0.6, 0.4, 1) both; }
+.celebracion.globos i { top: auto; bottom: -70px; width: 34px; height: 42px; border-radius: 50% 50% 48% 48%; animation-name: cc-globo; animation-duration: 3.6s; }
 @keyframes cc-caer { to { transform: translate(var(--deriva), 110vh) rotate(var(--giro)); } }
+@keyframes cc-globo { to { transform: translate(var(--deriva), -120vh); } }
 @keyframes cc-chispa { from { transform: scale(0.4); opacity: 1; } to { transform: translate(var(--deriva), calc(-40vh + var(--deriva))) scale(1.2); opacity: 0; } }
 
 @media (prefers-reduced-motion: reduce) {

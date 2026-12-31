@@ -3,42 +3,10 @@
   padding: calc(16px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom));
   display: flex; flex-direction: column; gap: 18px;
 }
-.negrita { font-weight: 600; }
-.centro { text-align: center; }
-.titulo-xl { font-size: clamp(40px, 11vw, 52px); }
-.titulo-l { font-size: clamp(34px, 9vw, 42px); }
-.titulo-seccion { font-size: 28px; margin: 6px 0 12px; }
 .tachado { text-decoration: line-through; color: var(--tinta-suave); }
 
 .barra-mesa { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
 .barra-mesa .btn-fantasma { margin-left: -12px; }
-
-.categorias { position: sticky; top: 0; z-index: 5; margin: 0 -20px; padding: 10px 20px; background: color-mix(in oklab, var(--fondo) 92%, transparent); backdrop-filter: blur(8px); }
-.seccion { scroll-margin-top: 64px; }
-
-.platillo {
-  display: flex; gap: 14px; align-items: stretch; width: 100%; text-align: left;
-  background: var(--superficie); border: 1px solid var(--linea); border-radius: var(--radio-tarjeta);
-  padding: 12px; transition: transform 0.15s var(--ease), box-shadow 0.2s;
-}
-.platillo:active { transform: scale(0.99); }
-.platillo:hover { box-shadow: var(--sombra); }
-.platillo.agotado { opacity: 0.55; cursor: default; }
-.platillo-foto { width: 92px; height: 92px; border-radius: calc(var(--radio-tarjeta) - 6px); object-fit: cover; flex: none; background: var(--superficie-2); }
-.platillo-foto.inicial { display: grid; place-items: center; font-size: 44px; color: var(--acento); background: var(--acento-suave); }
-.platillo-texto { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
-.platillo-texto > .fila { margin-top: auto; }
-.mas { width: 34px; height: 34px; border-radius: 999px; background: var(--acento); color: var(--sobre-acento); display: grid; place-items: center; font-size: 22px; font-weight: 500; }
-
-.carrito-flotante {
-  position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(18px + env(safe-area-inset-bottom));
-  width: min(520px, calc(100% - 32px)); min-height: 60px; padding: 0 22px; border: 0; border-radius: var(--radio-boton);
-  background: var(--acento); color: var(--sobre-acento); font-weight: 600; font-size: 16px;
-  display: flex; align-items: center; justify-content: space-between; box-shadow: 0 14px 30px -12px color-mix(in oklab, var(--acento) 70%, transparent);
-  animation: subir 0.35s var(--ease); z-index: 10;
-}
-.carrito-flotante.oscuro { background: var(--tinta); color: var(--fondo); box-shadow: var(--sombra); }
-.burbuja { display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0 6px; margin-left: 6px; border-radius: 99px; background: var(--sobre-acento); color: var(--acento); font-size: 13px; font-weight: 700; }
 
 .contador { display: inline-flex; align-items: center; gap: 14px; }
 .contador.chico { gap: 10px; margin-top: 6px; }
@@ -75,18 +43,6 @@
 .qr-codi img, .qr-vacio { width: min(240px, 70vw); aspect-ratio: 1; border-radius: 12px; }
 .qr-codi img { background: #fff; padding: 10px; }
 
-/* Silueta de lo que está por llegar. El brillo avisa que sigue trabajando. */
-.hueso { position: relative; overflow: hidden; border-radius: 8px; background: color-mix(in oklab, var(--tinta) 9%, var(--superficie)); }
-.hueso::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--superficie) 80%, transparent), transparent); animation: brillo 1.4s ease-in-out infinite; }
-.hueso.qr-vacio { border-radius: 12px; }
-.hueso-monto { width: 130px; height: 30px; }
-.hueso-linea { width: 170px; height: 14px; }
-@keyframes brillo { to { transform: translateX(100%); } }
-@keyframes respirar { 50% { opacity: .55; } }
-@media (prefers-reduced-motion: reduce) {
-  .hueso { animation: respirar 1.8s ease-in-out infinite !important; }
-  .hueso::after { display: none; }
-}
 .monto-grande { font-size: 30px; font-weight: 500; }
 
 .exito-pago { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; animation: aparecer 0.4s var(--ease); }
@@ -97,9 +53,7 @@
 .mesa-numero { display: inline-flex; align-self: flex-start; padding: 6px 14px; border-radius: 999px; background: var(--acento-suave); color: var(--acento); font-weight: 700; font-size: 14px; }
 .vacio { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 10px; text-align: center; }
 .vacio .display { font-size: 48px; }
-.cargando { margin: auto; width: 36px; height: 36px; border-radius: 99px; border: 3px solid var(--linea); border-top-color: var(--acento); animation: girar 0.8s linear infinite; }
 .vacio .btn { align-self: center; }
-@keyframes girar { to { transform: rotate(360deg); } }
 .btn-fijo { position: sticky; bottom: calc(14px + env(safe-area-inset-bottom)); z-index: 6; box-shadow: 0 14px 30px -14px color-mix(in oklab, var(--acento) 70%, transparent); }
 .qr-codi.vencido img { opacity: .25; filter: grayscale(1); }
 

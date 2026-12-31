@@ -4,7 +4,7 @@ import { aCentavos, pesos } from "../dinero";
 import { crearOperacion } from "../operacion";
 import type { PagoResumen as Pago, Sesion, Solicitud } from "../tipos";
 import { Avatar, Progreso, useAviso } from "../ui/comun";
-import { Celebracion } from "../ui/marca";
+import { Celebracion } from "../ui/marcaTarde";
 import { EntreCuantos, textoDivision } from "../ui/Reparto";
 import { blobDeDataUrl, comprobante, fechaDe, guardarImagen } from "./guardar";
 import { CobroEnMesa } from "./CobroEnMesa";

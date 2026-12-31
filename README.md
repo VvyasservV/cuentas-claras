@@ -48,6 +48,7 @@ Las decisiones que más pesan, con lo que cuesta cada una:
 6. [Las migraciones no rompen la versión anterior](docs/decisiones/0006-migraciones-en-dos-pasos.md)
 7. [La mesa se cobra sola, pero la cierra el mesero](docs/decisiones/0007-la-mesa-se-cobra-sola.md)
 8. [Avisar cómo se va a pagar no es pagar](docs/decisiones/0008-avisar-no-es-pagar.md)
+9. [Cada restaurante elige su aspecto, dentro de una lista](docs/decisiones/0009-la-esencia-de-cada-restaurante.md)
 
 ## Qué hace y qué falta
 
@@ -173,6 +174,7 @@ lo que usan las pruebas. Esa ruta no existe con cobros reales.
 En **Panel → Pagos → Formas de pago** el dueño elige qué más ofrece. La transferencia aparece al
 guardar la CLABE del restaurante. CoDi aparece al conectar la cuenta de pey.
 
-La marca de cada restaurante (colores, letra, forma, textos, propinas, logo) se edita en
-**Panel → Marca** y llega a los celulares al instante. Las impresoras térmicas ESC/POS de 58 u
+Cada restaurante le da su aspecto al menú en **Panel → Marca**: 14 estilos listos, colores (también los
+saca del logo), 16 letras, forma y marco de las fotos, botones, ventanas, fondo, marca de agua,
+animaciones, bienvenida, carga y textos. El cambio llega a los celulares al instante. Las impresoras térmicas ESC/POS de 58 u
 80 mm se conectan desde **Panel → Impresora** por USB, Bluetooth/serie o el diálogo de impresión.

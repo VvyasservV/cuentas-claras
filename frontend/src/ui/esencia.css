@@ -1,0 +1,195 @@
+/* La esencia de cada restaurante. Cada opción de `estilo` llega como una clase e-clave-valor en .marca-raiz
+   (ver clasesDe en tema.ts). El primer valor de cada una no necesita regla: es el aspecto base. */
+
+/* --- Letra --- */
+.marca-raiz .display { letter-spacing: var(--espacio-titulos, -0.01em); }
+.marca-raiz .titulo-xl { font-size: calc(clamp(40px, 11vw, 52px) * var(--escala-titulos, 1)); overflow-wrap: anywhere; }
+.marca-raiz .titulo-seccion { font-size: calc(28px * var(--escala-titulos, 1)); }
+.pie-menu { margin: 10px 0 0; white-space: pre-line; }
+
+/* --- Logo y encabezado --- */
+.marca-raiz { --logo: 48px; }
+.marca-raiz.e-logo_tamano-chico { --logo: 34px; }
+.marca-raiz.e-logo_tamano-grande { --logo: 80px; }
+.marca-raiz.e-logo_tamano-enorme { --logo: 128px; }
+.marca-raiz .logo-menu, .marca-raiz .unirse-marca .logo { height: var(--logo); max-height: none; width: auto; max-width: 100%; object-fit: contain; }
+.marca-raiz:is(.e-logo_forma-circulo, .e-logo_forma-cuadro) :is(.logo-menu, .unirse-marca .logo) { width: var(--logo); object-fit: cover; border-radius: 50%; }
+.marca-raiz.e-logo_forma-cuadro :is(.logo-menu, .unirse-marca .logo) { border-radius: 22%; }
+.marca-raiz.e-logo_forma-placa :is(.logo-menu, .unirse-marca .logo) { height: calc(var(--logo) + 20px); padding: 10px 16px; background: var(--superficie); border: 1px solid var(--linea); border-radius: var(--radio-tarjeta); }
+.marca-raiz.e-encabezado-banda .encabezado-menu { margin: 0 -20px; padding: 22px 20px; border-radius: 0; background: var(--acento); }
+.marca-raiz.e-encabezado-banda .encabezado-menu :is(.display, p) { color: var(--sobre-acento) !important; }
+.marca-raiz.e-encabezado-marco .encabezado-menu { padding: 20px 18px; border: 3px double var(--acento); border-radius: var(--radio-tarjeta); }
+.marca-raiz.e-encabezado-tarjeta .encabezado-menu { padding: 20px 18px; background: var(--superficie); border-radius: var(--radio-tarjeta); box-shadow: var(--sombra); }
+
+/* --- Adorno de los títulos de sección --- */
+.marca-raiz:is(.e-titulo_adorno-linea, .e-titulo_adorno-puntos) .titulo-seccion { display: flex; align-items: center; gap: 12px; }
+.marca-raiz:is(.e-titulo_adorno-linea, .e-titulo_adorno-puntos) .titulo-seccion::after { content: ""; flex: 1; border-top: 2px solid var(--acento); }
+.marca-raiz.e-titulo_adorno-puntos .titulo-seccion::after { border-top: 4px dotted var(--acento); }
+.marca-raiz.titulos-centro:is(.e-titulo_adorno-linea, .e-titulo_adorno-puntos) .titulo-seccion::before { content: ""; flex: 1; border-top: inherit; border-top: 2px solid var(--acento); }
+.marca-raiz.titulos-centro.e-titulo_adorno-puntos .titulo-seccion::before { border-top: 4px dotted var(--acento); }
+.marca-raiz.e-titulo_adorno-onda .titulo-seccion { text-decoration: underline wavy var(--acento) 2px; text-underline-offset: 8px; padding-bottom: 8px; }
+.marca-raiz.e-titulo_adorno-rombos .titulo-seccion::before { content: "◆ " / ""; color: var(--acento); font-size: 0.6em; vertical-align: 0.2em; }
+.marca-raiz.e-titulo_adorno-rombos .titulo-seccion::after { content: " ◆" / ""; color: var(--acento); font-size: 0.6em; vertical-align: 0.2em; }
+.marca-raiz.e-titulo_adorno-marcador .titulo-seccion { width: fit-content; padding: 0 8px; background: linear-gradient(transparent 55%, color-mix(in oklab, var(--acento) 32%, transparent) 55% 92%, transparent 92%); }
+.marca-raiz.e-titulo_adorno-cinta .titulo-seccion { width: fit-content; padding: 6px 30px 6px 14px; color: var(--sobre-acento); background: var(--acento); clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 50%, 100% 100%, 0 100%); }
+.marca-raiz.titulos-centro:is(.e-titulo_adorno-marcador, .e-titulo_adorno-cinta) .titulo-seccion { margin-inline: auto; }
+
+/* --- Tarjetas --- */
+.marca-raiz.e-tarjeta-cristal .platillo { background: color-mix(in oklab, var(--superficie) 78%, transparent); backdrop-filter: blur(14px) saturate(1.3); border: 1px solid color-mix(in oklab, var(--superficie) 60%, var(--tinta) 14%); }
+.marca-raiz.e-tarjeta-contorno .platillo { background: var(--fondo); border: 1.5px solid var(--tinta); box-shadow: none; }
+.marca-raiz.e-tarjeta-relieve .platillo { border: 0; background: var(--superficie); box-shadow: 5px 5px 12px color-mix(in oklab, var(--tinta) 18%, transparent), -4px -4px 10px color-mix(in oklab, var(--superficie) 80%, white); }
+.marca-raiz.e-tarjeta-nota .platillo { border: 0; border-radius: 3px; box-shadow: 0 6px 14px -6px color-mix(in oklab, var(--tinta) 40%, transparent); rotate: -0.7deg; }
+.marca-raiz.e-tarjeta-nota .platillo:nth-child(even) { rotate: 0.8deg; }
+.marca-raiz.e-tarjeta-sin_fondo .platillo { background: none; border: 0; border-bottom: 1px solid var(--linea); border-radius: 0; box-shadow: none; padding-inline: 0; }
+.marca-raiz.con-foto.e-tarjeta-sin_fondo .platillo { background: var(--fondo); padding-inline: 10px; }
+
+/* --- Fotos: forma, marco, filtro y gesto --- */
+.marca-raiz .platillo-foto { border-radius: var(--radio-foto, calc(var(--radio-tarjeta) - 6px)); }
+.marca-raiz.foto-redonda:is(.dis-lista, .dis-compacta) { --radio-foto: 999px; }
+.marca-raiz.foto-arco { --radio-foto: 999px 999px 10px 10px; }
+.marca-raiz.foto-hoja { --radio-foto: 48% 8px 48% 8px; }
+.marca-raiz.foto-gota { --radio-foto: 50% 50% 50% 8px; }
+.marca-raiz.foto-nube { --radio-foto: 58% 42% 38% 62% / 55% 48% 52% 45%; }
+.marca-raiz.foto-hexagono .platillo-foto { border-radius: 0; clip-path: polygon(25% 3%, 75% 3%, 100% 50%, 75% 97%, 25% 97%, 0 50%); }
+.marca-raiz.foto-boleto .platillo-foto { border-radius: 6px; -webkit-mask: radial-gradient(circle 9px at 0 50%, transparent 98%, #000) left / 51% 100% no-repeat, radial-gradient(circle 9px at 100% 50%, transparent 98%, #000) right / 51% 100% no-repeat; mask: radial-gradient(circle 9px at 0 50%, transparent 98%, #000) left / 51% 100% no-repeat, radial-gradient(circle 9px at 100% 50%, transparent 98%, #000) right / 51% 100% no-repeat; }
+.marca-raiz.e-foto_marco-linea .platillo-foto { border: 2px solid var(--acento); }
+.marca-raiz.e-foto_marco-doble .platillo-foto { border: 2px solid var(--superficie); box-shadow: 0 0 0 2px var(--acento); }
+.marca-raiz.e-foto_marco-polaroid .platillo-foto { border: 5px solid #fff; border-bottom-width: 14px; border-radius: 2px; box-shadow: 0 4px 10px -3px rgb(0 0 0 / 35%); rotate: -2deg; }
+.marca-raiz.e-foto_marco-desfasado .platillo-foto { box-shadow: 5px 5px 0 var(--acento); margin: 0 5px 5px 0; }
+.marca-raiz:is(.dis-cuadricula, .dis-grande).e-foto_marco-desfasado .platillo-foto { width: calc(100% - 5px); }
+.marca-raiz.e-foto_filtro-calido img.platillo-foto { filter: sepia(0.22) saturate(1.25) brightness(1.03); }
+.marca-raiz.e-foto_filtro-vivo img.platillo-foto { filter: saturate(1.45) contrast(1.06); }
+.marca-raiz.e-foto_filtro-suave img.platillo-foto { filter: saturate(0.75) brightness(1.06); }
+.marca-raiz.e-foto_filtro-sepia img.platillo-foto { filter: sepia(0.75); }
+.marca-raiz.e-foto_filtro-blanco_negro img.platillo-foto { filter: grayscale(1) contrast(1.08); }
+.marca-raiz .platillo-foto { transition: scale 0.25s var(--ease), rotate 0.25s var(--ease); }
+.marca-raiz.e-foto_gesto-acercar .platillo:active .platillo-foto { scale: 1.06; }
+.marca-raiz.e-foto_gesto-girar .platillo:active .platillo-foto { rotate: 5deg; }
+.marca-raiz.e-foto_gesto-respirar .platillo-foto { animation: e-respirar calc(4.5s * var(--vel, 1)) ease-in-out infinite; }
+@media (hover: hover) and (pointer: fine) {
+  .marca-raiz.e-foto_gesto-acercar .platillo:hover .platillo-foto { scale: 1.06; }
+  .marca-raiz.e-foto_gesto-girar .platillo:hover .platillo-foto { rotate: 5deg; }
+}
+@keyframes e-respirar { 50% { scale: 1.035; } }
+
+/* --- Precio --- */
+.marca-raiz.e-precio-etiqueta .platillo .mono.negrita { padding: 3px 10px; border-radius: 6px; background: var(--acento); color: var(--sobre-acento); }
+.marca-raiz.e-precio-sello .platillo .mono.negrita { padding: 3px 10px; border: 2px dashed currentColor; border-radius: 8px; rotate: -3deg; }
+.marca-raiz.e-precio-subrayado .platillo .mono.negrita { box-shadow: inset 0 -0.45em 0 color-mix(in oklab, var(--acento) 26%, transparent); }
+
+/* --- Botones --- */
+.marca-raiz.e-boton_forma-pildora { --radio-boton: 999px; }
+.marca-raiz.e-boton_forma-recto { --radio-boton: 3px; }
+.marca-raiz.e-boton_forma-hoja { --radio-boton: 26px 6px; }
+.marca-raiz.e-boton_forma-cortado { --radio-boton: 0; }
+.marca-raiz.e-boton_forma-cortado :is(.btn-primario, .carrito-flotante) { clip-path: polygon(12px 0, calc(100% - 12px) 0, 100% 12px, 100% calc(100% - 12px), calc(100% - 12px) 100%, 12px 100%, 0 calc(100% - 12px), 0 12px); }
+.marca-raiz.e-boton_forma-cortado :is(.btn-primario, .carrito-flotante):focus-visible { outline: 3px solid var(--sobre-acento); outline-offset: -7px; }
+.marca-raiz.e-boton_estilo-plano .btn-primario:not(:disabled) { box-shadow: none; }
+.marca-raiz.e-boton_estilo-relieve .btn-primario:not(:disabled) { box-shadow: 0 5px 0 color-mix(in oklab, var(--acento) 65%, #000); }
+.marca-raiz.e-boton_estilo-relieve .btn-primario:active:not(:disabled) { box-shadow: 0 1px 0 color-mix(in oklab, var(--acento) 65%, #000); transform: translateY(4px); }
+.marca-raiz.e-boton_estilo-degradado :is(.btn-primario, .carrito-flotante:not(.oscuro)) { background: linear-gradient(135deg, var(--acento), color-mix(in oklab, var(--acento) 74%, var(--contra))); box-shadow: none; }
+.marca-raiz.e-boton_estilo-brillante .btn-primario:not(:disabled) { box-shadow: inset 0 1px 0 rgb(255 255 255 / 55%), inset 0 0 0 1px rgb(255 255 255 / 18%), 0 8px 20px -10px var(--acento); }
+.marca-raiz.e-boton_mas-cuadro .mas { border-radius: 9px; }
+.marca-raiz.e-boton_mas-gota .mas { border-radius: 50% 50% 50% 5px; }
+.marca-raiz.e-boton_mas-rombo .mas { border-radius: 0; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); scale: 1.2; }
+.marca-raiz.e-campo-linea .entrada { border-width: 0 0 2px; border-color: var(--tinta-suave); border-radius: 0; background: transparent; padding-inline: 4px; }
+.marca-raiz.e-campo-relleno .entrada { border-color: transparent; background: var(--superficie-2); }
+.marca-raiz:is(.e-campo-linea, .e-campo-relleno) .entrada:focus { border-color: var(--acento); }
+
+/* --- Ventanas --- */
+.hoja-cerrar { display: none; }
+.marca-raiz:is(.e-ventana-centrada, .e-ventana-boleto) .hoja { inset: 0; margin: auto; width: min(480px, calc(100% - 32px)); height: fit-content; border-radius: max(var(--radio-tarjeta), 12px); }
+.marca-raiz:is(.e-ventana-centrada, .e-ventana-boleto) .hoja-contenido::before { display: none; }
+.marca-raiz:is(.e-ventana-centrada, .e-ventana-boleto) .hoja-contenido { padding: 24px 20px; }
+.marca-raiz:is(.e-ventana-centrada, .e-ventana-flotante) .hoja { border: 1px solid var(--linea); }
+.marca-raiz.e-ventana-flotante .hoja { bottom: calc(12px + env(safe-area-inset-bottom)); width: min(536px, calc(100% - 24px)); border-radius: 28px; }
+.marca-raiz.e-ventana-completa .hoja { inset: 0; height: 100dvh; max-height: 100dvh; border-radius: 0; }
+.marca-raiz.e-ventana-completa .hoja-contenido { padding-top: calc(68px + env(safe-area-inset-top)); }
+.marca-raiz.e-ventana-completa .hoja-contenido::before { display: none; }
+.marca-raiz.e-ventana-completa .hoja-cerrar { display: grid; place-items: center; position: fixed; top: calc(12px + env(safe-area-inset-top)); right: max(14px, calc(50vw - 266px)); width: 44px; height: 44px; border: 0; border-radius: 99px; background: var(--superficie-2); color: var(--tinta); font-size: 26px; line-height: 1; }
+/* El borde del boleto se recorta en el contenido y no en la ventana: ahí adentro también salen los errores. */
+.marca-raiz.e-ventana-boleto .hoja { background: transparent; border-radius: 0; }
+.marca-raiz.e-ventana-boleto .hoja-contenido { background: var(--fondo); padding-block: 34px; --m: radial-gradient(circle 8px at 50% 0, transparent 97%, #000) 50% 0 / 24px 51% repeat-x, radial-gradient(circle 8px at 50% 100%, transparent 97%, #000) 50% 100% / 24px 51% repeat-x; -webkit-mask: var(--m); mask: var(--m); }
+.marca-raiz.e-ventana_entrada-crecer .hoja { animation-name: e-crecer; }
+.marca-raiz.e-ventana_entrada-desvanecer .hoja { animation-name: e-desvanecer; }
+.marca-raiz.e-ventana_entrada-voltear .hoja { animation-name: e-voltear; animation-duration: 0.4s; }
+.marca-raiz.e-ventana_entrada-caer .hoja { animation-name: e-caer; animation-duration: 0.35s; }
+.marca-raiz.e-ventana_fondo-desenfocado .hoja::backdrop, .e-ventana_fondo-desenfocado .velo-previa { background: rgb(20 18 16 / 32%); backdrop-filter: blur(9px); }
+.marca-raiz.e-ventana_fondo-color .hoja::backdrop, .e-ventana_fondo-color .velo-previa { background: color-mix(in oklab, var(--acento, #1c1a17) 62%, transparent); }
+@keyframes e-crecer { from { opacity: 0; transform: scale(0.94); } }
+@keyframes e-desvanecer { from { opacity: 0; } }
+@keyframes e-voltear { from { opacity: 0; transform: perspective(900px) rotateX(-22deg); } }
+@keyframes e-caer { from { opacity: 0; transform: translateY(-48px); } }
+
+/* --- Avisos (salen fuera del menú: se guían por el atributo que pone aplicarMarca) --- */
+[data-avisos="color"] .toast:not(.error) { background: var(--acento); color: var(--sobre-acento); }
+[data-avisos="claro"] .toast:not(.error) { background: var(--superficie); color: var(--tinta); border: 1.5px solid var(--tinta); }
+
+/* --- Cambio de pantalla: menú, cuenta y pago --- */
+.marca-raiz:is(.e-transicion-desvanecer, .e-transicion-deslizar, .e-transicion-subir, .e-transicion-acercar).cliente > :not(.carrito-flotante, .fondo-marca, .bienvenida, dialog, .portada) { animation: e-desvanecer calc(0.28s * var(--vel, 1)) var(--ease); }
+.marca-raiz.e-transicion-deslizar.cliente > :not(.carrito-flotante, .fondo-marca, .bienvenida, dialog, .portada) { animation-name: e-lado; }
+.marca-raiz.e-transicion-subir.cliente > :not(.carrito-flotante, .fondo-marca, .bienvenida, dialog, .portada) { animation-name: e-abajo; }
+.marca-raiz.e-transicion-acercar.cliente > :not(.carrito-flotante, .fondo-marca, .bienvenida, dialog, .portada) { animation-name: e-crecer; }
+@keyframes e-lado { from { opacity: 0; transform: translateX(24px); } }
+@keyframes e-abajo { from { opacity: 0; transform: translateY(20px); } }
+
+/* --- Entrada de los platillos y gesto al tocarlos --- */
+.entrada-enfocar .platillo { animation: e-enfocar calc(0.6s * var(--vel, 1)) var(--ease) both; }
+.entrada-girar .platillo { animation: e-voltear calc(0.6s * var(--vel, 1)) var(--ease) both; transform-origin: top; }
+.entrada-abrir .platillo { animation: e-abrir calc(0.6s * var(--vel, 1)) var(--ease) both; }
+:is(.entrada-enfocar, .entrada-girar, .entrada-abrir) .platillo:nth-child(2) { animation-delay: calc(0.06s * var(--vel, 1)); }
+:is(.entrada-enfocar, .entrada-girar, .entrada-abrir) .platillo:nth-child(n + 3) { animation-delay: calc(0.12s * var(--vel, 1)); }
+@keyframes e-enfocar { from { opacity: 0; filter: blur(8px); } }
+@keyframes e-abrir { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+.hover-latir .platillo:not(:disabled):is(:hover, :active) { animation: e-latir 0.45s var(--ease); }
+.hover-marcar .platillo:not(:disabled):is(:hover, :active) { box-shadow: inset 5px 0 0 var(--acento); }
+@keyframes e-latir { 40% { transform: scale(1.025); } }
+
+/* --- Bienvenida: un segundo, una vez por visita y sin recibir toques --- */
+.bienvenida { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 30px; pointer-events: none; background: var(--acento); color: var(--sobre-acento); text-align: center; animation: e-hola 1.3s var(--ease) both; }
+.bienvenida img { max-width: min(60%, 240px); max-height: 34%; animation: e-crecer 0.4s var(--ease); }
+.marca-raiz .bienvenida .display { font-size: clamp(38px, 12vw, 60px); color: inherit; animation: e-crecer 0.4s var(--ease); }
+.e-bienvenida-logo .bienvenida { background: var(--fondo); color: var(--tinta); }
+.e-bienvenida-cortina .bienvenida { animation-name: e-cortina; }
+.e-bienvenida-circulo .bienvenida { animation-name: e-circulo; }
+.e-bienvenida-persiana .bienvenida { animation-name: e-persiana; }
+@keyframes e-hola { 0%, 65% { opacity: 1; visibility: visible; } to { opacity: 0; visibility: hidden; } }
+@keyframes e-cortina { 0%, 60% { transform: none; visibility: visible; } to { transform: translateY(-101%); visibility: hidden; } }
+@keyframes e-circulo { 0%, 60% { clip-path: circle(100%); visibility: visible; } to { clip-path: circle(0%); visibility: hidden; } }
+@keyframes e-persiana { 0%, 60% { clip-path: inset(0); visibility: visible; } to { clip-path: inset(0 50%); visibility: hidden; } }
+
+/* --- Carga --- */
+.cargando > i { display: none; }
+.espera .cargando { margin: 0 auto 18px; }
+.marca-raiz:is(.e-carga-puntos, .e-carga-barra, .e-carga-vapor, .e-carga-plato) .cargando { width: auto; height: auto; border: 0; border-radius: 0; animation: none; display: flex; align-items: center; justify-content: center; gap: 9px; position: relative; }
+/* Aparte a propósito: junto con la de arriba, el compilador las une con :is() y le ganaría a los tamaños de abajo. */
+.marca-raiz.e-carga-logo .cargando:has(img) { width: auto; height: auto; border: 0; animation: none; }
+.e-carga-puntos .cargando > i { display: block; width: 13px; height: 13px; border-radius: 99px; background: var(--acento); animation: e-salto 0.9s ease-in-out infinite; }
+.cargando > i:nth-child(2) { animation-delay: 0.13s !important; }
+.cargando > i:nth-child(3) { animation-delay: 0.26s !important; }
+.marca-raiz.e-carga-barra .cargando { width: 170px; height: 7px; border-radius: 99px; overflow: hidden; background: var(--superficie-2); }
+.e-carga-barra .cargando > i:first-child { display: block; position: absolute; inset: 0 60% 0 0; border-radius: 99px; background: var(--acento); animation: e-barra 1.1s ease-in-out infinite; }
+.e-carga-logo .cargando img { width: 96px; height: 96px; object-fit: contain; animation: e-latido 1.2s ease-in-out infinite; }
+/* Una taza con vapor. */
+.marca-raiz.e-carga-vapor .cargando { width: 50px; height: 34px; margin-top: auto; border: 4px solid var(--acento); border-top-width: 3px; border-radius: 4px 4px 22px 22px; }
+.e-carga-vapor .cargando::after { content: ""; position: absolute; right: -17px; top: 2px; width: 12px; height: 13px; border: 4px solid var(--acento); border-left: 0; border-radius: 0 12px 12px 0; }
+.e-carga-vapor .cargando > i { display: block; width: 4px; height: 20px; border-radius: 9px; background: var(--acento); translate: 0 -40px; animation: e-vapor 1.3s ease-in-out infinite; }
+/* Un plato con algo dando vueltas. */
+.marca-raiz.e-carga-plato .cargando { width: 72px; height: 72px; border: 3px solid var(--acento); border-radius: 99px; box-shadow: inset 0 0 0 9px var(--superficie), inset 0 0 0 11px var(--linea); background: var(--superficie); }
+.e-carga-plato .cargando > i:first-child { display: block; position: absolute; inset: 13px; border-radius: 99px; background: radial-gradient(circle 6px at 50% 9px, var(--acento) 96%, transparent); animation: girar 1s linear infinite; }
+@keyframes e-salto { 40% { transform: translateY(-13px); } 80% { transform: none; } }
+@keyframes e-barra { from { transform: translateX(-110%); } to { transform: translateX(260%); } }
+@keyframes e-latido { 50% { transform: scale(1.09); } }
+@keyframes e-vapor { from { opacity: 0; transform: translateY(8px) scaleY(0.6); } 50% { opacity: 0.8; } to { opacity: 0; transform: translateY(-12px) scaleY(1.1); } }
+
+/* --- Siluetas mientras llega el QR --- */
+.marca-raiz.e-silueta-latido .hueso::after { display: none; }
+.marca-raiz.e-silueta-latido .hueso { animation: respirar 1.3s ease-in-out infinite; }
+.marca-raiz.e-silueta-ola .hueso::after { background: linear-gradient(115deg, transparent 20%, color-mix(in oklab, var(--acento) 34%, transparent) 50%, transparent 80%); }
+
+/* Con movimiento reducido todo se queda quieto; la espera solo cambia de intensidad. */
+@media (prefers-reduced-motion: reduce) {
+  .bienvenida { display: none; }
+  .marca-raiz .platillo-foto { animation: none !important; }
+  .cargando, .cargando > i, .cargando img { animation: respirar 1.8s ease-in-out infinite !important; }
+}

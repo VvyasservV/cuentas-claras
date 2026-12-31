@@ -1,12 +1,47 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { pesos } from "../dinero";
-import { cargarTodas } from "../fuentes";
-import { clasesDe, completar, contraste, FAMILIAS, TEMAS_EJEMPLO, variablesDe, type Colores, type Fuentes, type Marca } from "../tema";
-import { useAviso } from "../ui/comun";
+import { cargarFuentes, cargarTodas } from "../fuentes";
+import { ANIMACIONES_BASE, clasesDe, completar, contraste, DISENO_BASE, FAMILIAS, FONDO_BASE, LETRA_BASE, variablesDe, type Colores, type Fuentes, type Marca } from "../tema";
+import "../ui/menu.css";
+import "../ui/marca.css";
+import "../ui/esencia.css";
+import { Carga, useAviso } from "../ui/comun";
 import { Celebracion, FondoMarca } from "../ui/marca";
 import { useNegocio } from "./contexto";
 import { subirImagen } from "./imagenes";
+import CATALOGO from "./opciones.json";
+import { coloresDeImagen, legible, paletaDe } from "./paleta";
+import LISTOS from "./estilos.json";
+
+type Vista = "menu" | "ventana" | "carga" | "bienvenida" | "aviso";
+const VISTAS: [Vista, string][] = [["menu", "Menú"], ["ventana", "Ventana"], ["carga", "Carga"], ["bienvenida", "Bienvenida"], ["aviso", "Aviso"]];
+const SECCIONES: [string, string][] = [
+  ["estilos", "Estilos listos"], ["logo", "Logo y portada"], ["colores", "Colores"], ["letra", "Letra"], ["menu", "Menú"], ["fotos", "Fotos"], ["botones", "Botones"],
+  ["ventanas", "Ventanas"], ["fondo", "Fondo"], ["agua", "Marca de agua"], ["animaciones", "Animaciones"], ["carga", "Carga y bienvenida"], ["textos", "Textos y propinas"],
+];
+const TITULOS = ["Instrument Serif", "Bricolage Grotesque", "Fraunces", "Playfair Display", "Abril Fatface", "Cinzel", "Bebas Neue", "Righteous", "Pacifico", "Caveat", "Permanent Marker", "Figtree", "Work Sans", "Nunito", "Lora", "IBM Plex Mono"];
+const TEXTOS = ["Figtree", "Work Sans", "Nunito", "Lora", "IBM Plex Mono"];
+
+type Campo = { titulo: string; seccion: string; vista?: string; opciones: Record<string, string> };
+const CAMPOS = Object.entries(CATALOGO as unknown as Record<string, Record<string, Campo>>).flatMap(([grupo, campos]) => Object.entries(campos).map(([clave, campo]) => ({ grupo, clave, ...campo })));
+/** El primer valor de cada detalle es el aspecto base. */
+const ESTILO_BASE = Object.fromEntries(Object.entries(CATALOGO.estilo).map(([clave, c]) => [clave, Object.keys(c.opciones)[0]]));
+
+/** Un estilo listo cambia el aspecto completo, pero respeta lo que es del negocio: imágenes, textos y propinas. */
+export const conEstilo = (m: Marca, listo: Partial<Marca>): Marca => {
+  const familias = FAMILIAS[listo.fuentes ?? "clasica"];
+  return {
+    ...m, ...listo,
+    colores: { ...listo.colores! },
+    estilo: { ...ESTILO_BASE, ...listo.estilo },
+    diseno: { ...DISENO_BASE, mostrar_descripciones: m.diseno.mostrar_descripciones, tamano_texto: m.diseno.tamano_texto, ...listo.diseno },
+    animaciones: { ...ANIMACIONES_BASE, ...listo.animaciones },
+    letra: { ...LETRA_BASE, ...listo.letra },
+    fondo: { ...FONDO_BASE, imagen_url: m.fondo.imagen_url, velo: m.fondo.velo, desenfoque: m.fondo.desenfoque, fijo: m.fondo.fijo, ...listo.fondo },
+    familias: { display: listo.letra?.titulos ?? familias.display, texto: familias.texto },
+  };
+};
 
 const COLORES_BASE: [keyof Colores, string][] = [
   ["fondo", "Fondo"],
@@ -52,7 +87,7 @@ function Opciones<T extends string>({ valor, opciones, cambiar }: { valor: T; op
 
 function Grupo({ titulo, children }: { titulo: string; children: React.ReactNode }) {
   return (
-    <div className="grupo-opcion">
+    <div className="grupo-opcion" role="group" aria-label={titulo}>
       <span className="pequeno negrita">{titulo}</span>
       {children}
     </div>
@@ -153,18 +188,33 @@ type Muestra = { nombre: string; descripcion: string; precio_centavos: number; f
 export default function EditorMarca() {
   const { config, recargar } = useNegocio();
   const aviso = useAviso();
-  const original = useMemo(() => completar(config.marca), [config.marca]);
+  const original = useMemo(() => {
+    const m = completar(config.marca);
+    return { ...m, estilo: { ...ESTILO_BASE, ...m.estilo } };
+  }, [config.marca]);
   const [m, setM] = useState<Marca>(original);
+  const [seccion, setSeccion] = useState("estilos");
+  const [vista, setVista] = useState<Vista>("menu");
   const [guardando, setGuardando] = useState(false);
   const [festejo, setFestejo] = useState(0);
+  const [toma, setToma] = useState(0);
   const [muestras, setMuestras] = useState<Muestra[]>([]);
   const set = <K extends keyof Marca>(k: K, v: Marca[K]) => setM((x) => ({ ...x, [k]: v }));
-  const setFondo = (c: Partial<Marca["fondo"]>) => setM((x) => ({ ...x, fondo: { ...x.fondo, ...c } }));
-  const setAnim = (c: Partial<Marca["animaciones"]>) => setM((x) => ({ ...x, animaciones: { ...x.animaciones, ...c } }));
-  const setDis = (c: Partial<Marca["diseno"]>) => setM((x) => ({ ...x, diseno: { ...x.diseno, ...c } }));
+  /** Cambia una parte de un grupo: `poner("fondo", { velo: 40 })`. */
+  const poner = <K extends "fondo" | "animaciones" | "diseno" | "estilo" | "letra" | "marca_agua" | "textos">(k: K, c: Partial<Marca[K]>) => setM((x) => ({ ...x, [k]: { ...x[k], ...c } }));
   const setColor = (k: keyof Colores, v: string | null) => setM((x) => ({ ...x, colores: { ...x.colores, [k]: v } }));
+  const ver = (v: Vista) => {
+    setVista(v);
+    setToma((n) => n + 1); // vuelve a tocar la animación aunque ya se estuviera viendo
+  };
+  const setLetra = (c: Partial<Marca["letra"]>, fuentes = m.fuentes) => {
+    const letra = { ...m.letra, ...c };
+    const familias = { display: letra.titulos ?? FAMILIAS[fuentes].display, texto: letra.texto ?? FAMILIAS[fuentes].texto };
+    cargarFuentes(familias.display, familias.texto);
+    setM((x) => ({ ...x, letra, fuentes, familias }));
+  };
 
-  useEffect(cargarTodas, []); // aquí se comparan todas las tipografías
+  useEffect(() => void cargarTodas(), []); // aquí se comparan todas las tipografías
   useEffect(() => {
     api<{ platillos: (Muestra & { archivado: boolean })[] }>("/api/panel/menu")
       .then((d) => {
@@ -176,12 +226,21 @@ export default function EditorMarca() {
   }, []);
 
   const c = m.colores;
-  const avisos = [
+  const noSeLee = [
     contraste(c.tinta, c.fondo) < 4.5 || contraste(c.tinta, c.superficie) < 4.5 ? "El texto no se lee bien sobre el fondo o las tarjetas." : "",
-    contraste(c.sobre_acento, c.acento) < 4.5 ? "El texto de los botones no se lee bien sobre el acento. Prueba un acento más oscuro." : "",
-    m.fondo.imagen_url && m.fondo.velo < 40 ? "Con un velo tan bajo, la foto de fondo puede tapar el texto." : "",
+    contraste(c.sobre_acento, c.acento) < 4.5 ? "El texto de los botones no se lee bien sobre el acento." : "",
   ].filter(Boolean);
   const cambiado = JSON.stringify(m) !== JSON.stringify(original);
+
+  const colorearConLogo = async (oscura: boolean) => {
+    try {
+      const [uno, dos] = await coloresDeImagen(m.logo_url!);
+      if (!uno) return aviso("Tu logo no tiene colores vivos; elige los colores a mano", true);
+      setM((x) => ({ ...x, colores: paletaDe(uno, dos, oscura) }));
+    } catch {
+      aviso("No pude leer los colores de ese logo. Súbelo desde tu equipo y vuelve a intentar", true);
+    }
+  };
 
   const guardar = async () => {
     setGuardando(true);
@@ -197,207 +256,235 @@ export default function EditorMarca() {
     }
   };
 
+  /** Las opciones del catálogo que tocan en esta sección. */
+  const recortada = ["hexagono", "boleto"].includes(m.diseno.foto_forma);
+  const opciones = CAMPOS.filter((x) => x.seccion === seccion && !(x.clave === "foto_marco" && recortada) && !(x.clave === "degradado_forma" && !m.fondo.degradado) && !(x.clave === "patron_color" && m.fondo.patron === "ninguno") && !(x.clave === "acomodo" && m.marca_agua.tipo === "ninguna")).map((x) => (
+    <Grupo key={x.grupo + x.clave} titulo={x.titulo}>
+      <Opciones
+        valor={(m[x.grupo as "estilo"] as Record<string, string>)[x.clave]}
+        opciones={Object.entries(x.opciones)}
+        cambiar={(v) => {
+          poner(x.grupo as "estilo", { [x.clave]: v });
+          if (x.clave === "tipo" && v === "texto" && !m.marca_agua.texto) poner("marca_agua", { texto: config.restaurante.nombre.slice(0, 40) });
+          if (x.clave === "celebrar_pago") return setFestejo((n) => n + 1);
+          ver((x.vista as Vista) ?? "menu");
+        }}
+      />
+    </Grupo>
+  ));
+
   return (
     <div className="editor-con-vista">
-      <div className="editor pila" style={{ ["--gap" as string]: "28px" }}>
-        <section className="pila">
-          <h2 className="titulo-bloque">Empieza con un estilo</h2>
-          <div className="temas">
-            {TEMAS_EJEMPLO.map((t) => {
-              const tc = t.marca.colores!;
-              return (
-                <button key={t.nombre} className="tema" onClick={() => setM((x) => completar({ ...x, ...t.marca, colores: { ...tc }, familias: FAMILIAS[t.marca.fuentes!] }))} style={{ background: tc.fondo, color: tc.tinta }}>
-                  <span style={{ fontFamily: `"${FAMILIAS[t.marca.fuentes!].display}"`, fontSize: 22 }}>Aa</span>
-                  <span className="tema-muestras">
-                    {[tc.superficie, tc.acento, tc.tinta].map((x) => (
-                      <i key={x} style={{ background: x }} />
-                    ))}
-                  </span>
-                  <span className="pequeno negrita">{t.nombre}</span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
+      <div className="editor pila" style={{ ["--gap" as string]: "20px" }}>
+        <nav className="chips envolver" aria-label="Qué quieres cambiar">
+          {SECCIONES.map(([v, n]) => (
+            <button key={v} type="button" className="chip" aria-current={seccion === v ? "true" : undefined} onClick={() => setSeccion(v)}>{n}</button>
+          ))}
+        </nav>
+        <section className="pila" style={{ ["--gap" as string]: "18px" }}>
+          <h2 className="titulo-bloque">{SECCIONES.find(([v]) => v === seccion)![1]}</h2>
 
-        <section className="pila">
-          <h2 className="titulo-bloque">Imágenes</h2>
-          <CampoImagen titulo="Logo" ayuda="PNG con fondo transparente se ve mejor." url={m.logo_url} maxLado={600} cambiar={(u) => set("logo_url", u)} />
-          <CampoImagen titulo="Portada" ayuda="Foto ancha arriba del menú: tu local, tu platillo estrella." url={m.portada_url} maxLado={1600} cambiar={(u) => set("portada_url", u)} />
-          <CampoImagen titulo="Fondo del menú" ayuda="Queda detrás de todo, con un velo de tu color de fondo para que se lea." url={m.fondo.imagen_url} maxLado={1600} cambiar={(u) => setFondo({ imagen_url: u })} />
-          {m.fondo.imagen_url && (
+          {seccion === "estilos" && (
+            <>
+              <p className="pequeno suave" style={{ margin: 0 }}>Un toque cambia todo el aspecto. Tu logo, tus fotos y tus textos se quedan. Después ajusta lo que quieras.</p>
+              <div className="temas">
+                {LISTOS.map((t) => {
+                  const listo = t.marca as unknown as Partial<Marca>;
+                  const tc = listo.colores!;
+                  return (
+                    <button key={t.nombre} type="button" className="tema" onClick={() => { setM((x) => conEstilo(x, listo)); ver("menu"); }} style={{ background: tc.fondo, color: tc.tinta }}>
+                      <span style={{ fontFamily: `"${listo.letra?.titulos ?? FAMILIAS[listo.fuentes!].display}"`, fontSize: 24, lineHeight: 1.2 }}>Aa</span>
+                      <span className="tema-muestras">{[tc.superficie, tc.acento, tc.secundario ?? tc.tinta].map((x, i) => <i key={i} style={{ background: x }} />)}</span>
+                      <span className="pequeno negrita">{t.nombre}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
+
+          {seccion === "logo" && (
+            <>
+              <CampoImagen titulo="Logo" ayuda="PNG con fondo transparente se ve mejor." url={m.logo_url} maxLado={600} cambiar={(u) => set("logo_url", u)} />
+              {m.logo_url && (
+                <Grupo titulo="Usar los colores de mi logo">
+                  <div className="chips envolver">
+                    <button type="button" className="btn btn-contorno btn-chico" onClick={() => colorearConLogo(false)}>Versión clara</button>
+                    <button type="button" className="btn btn-contorno btn-chico" onClick={() => colorearConLogo(true)}>Versión oscura</button>
+                  </div>
+                </Grupo>
+              )}
+              <CampoImagen titulo="Portada" ayuda="Foto ancha arriba del menú: tu local, tu platillo estrella." url={m.portada_url} maxLado={1600} cambiar={(u) => set("portada_url", u)} />
+            </>
+          )}
+
+          {seccion === "colores" && (
+            <>
+              <p className="pequeno suave" style={{ margin: 0 }}>Elige cualquier color. El verde de «pagado» no cambia, para que siempre se reconozca.</p>
+              <div className="colores">
+                {COLORES_BASE.map(([k, nombre]) => <CampoColor key={k} nombre={nombre} valor={c[k]} cambiar={(v) => v && setColor(k, v)} />)}
+              </div>
+              <span className="pequeno negrita">Opcionales (en automático salen de los de arriba)</span>
+              <div className="colores">
+                {COLORES_EXTRA.map(([k, nombre]) => <CampoColor key={k} nombre={nombre} valor={c[k]} porDefecto={k === "secundario" ? c.acento : k === "borde" ? "#CCCCCC" : c.tinta} cambiar={(v) => setColor(k, v)} />)}
+              </div>
+            </>
+          )}
+
+          {seccion === "letra" && (
+            <>
+              <Grupo titulo="Parejas que combinan">
+                <div className="fuentes">
+                  {(Object.keys(FAMILIAS) as Fuentes[]).map((f) => (
+                    <button key={f} type="button" className="fuente" aria-pressed={m.fuentes === f && !m.letra.titulos && !m.letra.texto} onClick={() => setLetra({ titulos: null, texto: null }, f)}>
+                      <span style={{ fontFamily: `"${FAMILIAS[f].display}"`, fontSize: 28, lineHeight: 1 }}>Tacos</span>
+                      <span className="pequeno suave" style={{ fontFamily: `"${FAMILIAS[f].texto}"` }}>{FAMILIAS[f].display} + {FAMILIAS[f].texto}</span>
+                    </button>
+                  ))}
+                </div>
+              </Grupo>
+              <Grupo titulo="Letra de los títulos">
+                <div className="chips envolver">
+                  {TITULOS.map((f) => <button key={f} type="button" className="chip" style={{ fontFamily: `"${f}"`, fontSize: 17 }} aria-pressed={m.familias.display === f} onClick={() => setLetra({ titulos: f })}>{f}</button>)}
+                </div>
+              </Grupo>
+              <Grupo titulo="Letra del texto">
+                <div className="chips envolver">
+                  {TEXTOS.map((f) => <button key={f} type="button" className="chip" style={{ fontFamily: `"${f}"` }} aria-pressed={m.familias.texto === f} onClick={() => setLetra({ texto: f })}>{f}</button>)}
+                </div>
+              </Grupo>
+              <div className="rejilla-2">
+                <Deslizador texto="Tamaño de los títulos" valor={m.letra.tamano_titulos} min={70} max={150} unidad="%" cambiar={(v) => poner("letra", { tamano_titulos: v })} />
+                <Deslizador texto="Espacio entre letras" valor={m.letra.espacio_titulos} min={-5} max={20} cambiar={(v) => poner("letra", { espacio_titulos: v })} />
+                <Deslizador texto="Tamaño del texto" valor={m.diseno.tamano_texto} min={85} max={130} unidad="%" cambiar={(v) => poner("diseno", { tamano_texto: v })} />
+              </div>
+              <Interruptor texto="Títulos en MAYÚSCULAS" valor={m.diseno.mayusculas_titulos} cambiar={(v) => poner("diseno", { mayusculas_titulos: v })} />
+            </>
+          )}
+
+          {seccion === "fondo" && (
+            <>
+              <CampoImagen titulo="Foto de fondo" ayuda="Queda detrás de todo, con un velo de tu color de fondo para que se lea." url={m.fondo.imagen_url} maxLado={1600} cambiar={(u) => poner("fondo", { imagen_url: u })} />
+              {m.fondo.imagen_url && (
+                <>
+                  <div className="rejilla-2">
+                    <Deslizador texto="Velo sobre la foto" valor={m.fondo.velo} min={0} max={100} unidad="%" cambiar={(v) => poner("fondo", { velo: v })} />
+                    <Deslizador texto="Desenfoque" valor={m.fondo.desenfoque} min={0} max={24} unidad=" px" cambiar={(v) => poner("fondo", { desenfoque: v })} />
+                  </div>
+                  {m.fondo.velo < 40 && <p className="pequeno suave" style={{ margin: 0 }}>Con un velo tan bajo, la foto puede tapar el texto.</p>}
+                  <Interruptor texto="La foto se queda quieta al bajar" valor={m.fondo.fijo} cambiar={(v) => poner("fondo", { fijo: v })} />
+                </>
+              )}
+              <Interruptor texto="Degradado con tus colores" valor={m.fondo.degradado} cambiar={(v) => poner("fondo", { degradado: v })} />
+            </>
+          )}
+
+          {opciones}
+
+          {seccion === "logo" && !m.logo_url && <p className="pequeno suave" style={{ margin: 0 }}>Sube tu logo para ver la forma y el tamaño.</p>}
+          {seccion === "colores" && noSeLee.length > 0 && (
+            <div className="alerta aviso-suave" role="status">
+              {noSeLee.map((a) => <div key={a}>{a}</div>)}
+              <button type="button" className="btn btn-contorno btn-chico" style={{ marginTop: 8 }} onClick={() => setM((x) => ({ ...x, colores: legible(x.colores) }))}>Arreglar para que se lea</button>
+            </div>
+          )}
+          {seccion === "menu" && (
+            <>
+              <Grupo titulo="Esquinas">
+                <Opciones valor={m.radio} opciones={[["recto", "Rectas"], ["suave", "Suaves"], ["redondo", "Redondas"], ["pildora", "Muy redondas"]]} cambiar={(v) => set("radio", v)} />
+              </Grupo>
+              <Interruptor texto="Borde en las tarjetas" valor={m.diseno.borde} cambiar={(v) => poner("diseno", { borde: v })} />
+              <Interruptor texto="Mostrar descripciones" valor={m.diseno.mostrar_descripciones} cambiar={(v) => poner("diseno", { mostrar_descripciones: v })} />
+            </>
+          )}
+          {seccion === "fotos" && <Interruptor texto="Mostrar fotos de los platillos" valor={m.mostrar_fotos} cambiar={(v) => set("mostrar_fotos", v)} />}
+          {seccion === "fondo" && m.fondo.patron !== "ninguno" && (
             <div className="rejilla-2">
-              <Deslizador texto="Velo sobre la foto" valor={m.fondo.velo} min={0} max={100} unidad="%" cambiar={(v) => setFondo({ velo: v })} />
-              <Deslizador texto="Desenfoque" valor={m.fondo.desenfoque} min={0} max={24} unidad=" px" cambiar={(v) => setFondo({ desenfoque: v })} />
+              <Deslizador texto="Qué tanto se nota" valor={m.fondo.patron_fuerza} min={10} max={100} unidad="%" cambiar={(v) => poner("fondo", { patron_fuerza: v })} />
+              <Deslizador texto="Tamaño del dibujo" valor={m.fondo.patron_tamano} min={50} max={300} unidad="%" cambiar={(v) => poner("fondo", { patron_tamano: v })} />
             </div>
           )}
-          {m.fondo.imagen_url && <Interruptor texto="La foto de fondo se queda quieta al bajar" valor={m.fondo.fijo} cambiar={(v) => setFondo({ fijo: v })} />}
-          <Grupo titulo="Textura del fondo">
-            <Opciones valor={m.fondo.patron} opciones={[["ninguno", "Lisa"], ["puntos", "Puntos"], ["lineas", "Líneas"], ["cuadricula", "Cuadrícula"], ["papel", "Papel"]]} cambiar={(v) => setFondo({ patron: v })} />
-          </Grupo>
-          <Interruptor texto="Degradado suave con tus colores" valor={m.fondo.degradado} cambiar={(v) => setFondo({ degradado: v })} />
-        </section>
-
-        <section className="pila">
-          <h2 className="titulo-bloque">Colores</h2>
-          <p className="pequeno suave">Cualquier color que quieras. Escríbelo en #RRGGBB o elígelo en la paleta.</p>
-          <div className="colores">
-            {COLORES_BASE.map(([k, nombre]) => (
-              <CampoColor key={k} nombre={nombre} valor={c[k]} cambiar={(v) => v && setColor(k, v)} />
-            ))}
-          </div>
-          <span className="pequeno negrita">Opcionales (si los dejas en automático salen de los de arriba)</span>
-          <div className="colores">
-            {COLORES_EXTRA.map(([k, nombre]) => (
-              <CampoColor key={k} nombre={nombre} valor={c[k]} porDefecto={k === "secundario" ? c.acento : k === "borde" ? "#CCCCCC" : c.tinta} cambiar={(v) => setColor(k, v)} />
-            ))}
-          </div>
-          {avisos.length > 0 && (
-            <div className="alerta aviso-suave">
-              {avisos.map((a) => (
-                <div key={a}>{a}</div>
-              ))}
-              <div className="pequeno" style={{ fontWeight: 400 }}>Es solo un aviso: puedes guardar igual.</div>
-            </div>
+          {seccion === "agua" && m.marca_agua.tipo !== "ninguna" && (
+            <>
+              {m.marca_agua.tipo === "logo" && !m.logo_url && <p className="pequeno suave" style={{ margin: 0 }}>Primero sube tu logo en «Logo y portada».</p>}
+              {m.marca_agua.tipo === "imagen" && <CampoImagen titulo="Imagen" ayuda="Un dibujo o sello en PNG con fondo transparente." url={m.marca_agua.imagen_url} maxLado={600} cambiar={(u) => poner("marca_agua", { imagen_url: u })} />}
+              {m.marca_agua.tipo === "texto" && (
+                <label className="campo">
+                  <span>Texto</span>
+                  <input className="entrada" value={m.marca_agua.texto} maxLength={40} onChange={(e) => poner("marca_agua", { texto: e.target.value })} />
+                </label>
+              )}
+              <div className="rejilla-2">
+                <Deslizador texto="Qué tanto se nota" valor={m.marca_agua.opacidad} min={2} max={25} unidad="%" cambiar={(v) => poner("marca_agua", { opacidad: v })} />
+                <Deslizador texto="Tamaño" valor={m.marca_agua.tamano} min={40} max={320} unidad=" px" cambiar={(v) => poner("marca_agua", { tamano: v })} />
+                <Deslizador texto="Giro" valor={m.marca_agua.giro} min={-90} max={90} unidad="°" cambiar={(v) => poner("marca_agua", { giro: v })} />
+              </div>
+            </>
           )}
-        </section>
-
-        <section className="pila">
-          <h2 className="titulo-bloque">Letra</h2>
-          <div className="fuentes">
-            {(Object.keys(FAMILIAS) as Fuentes[]).map((f) => (
-              <button key={f} className="fuente" aria-pressed={m.fuentes === f} onClick={() => setM((x) => ({ ...x, fuentes: f, familias: FAMILIAS[f] }))}>
-                <span style={{ fontFamily: `"${FAMILIAS[f].display}"`, fontSize: 28, lineHeight: 1 }}>Tacos</span>
-                <span className="pequeno suave" style={{ fontFamily: `"${FAMILIAS[f].texto}"` }}>
-                  {FAMILIAS[f].display} + {FAMILIAS[f].texto}
-                </span>
-              </button>
-            ))}
-          </div>
-          <Deslizador texto="Tamaño del texto" valor={m.diseno.tamano_texto} min={85} max={130} unidad="%" cambiar={(v) => setDis({ tamano_texto: v })} />
-          <div className="rejilla-2">
-            <Grupo titulo="Títulos">
-              <Opciones valor={m.diseno.alinear_titulos} opciones={[["izquierda", "A la izquierda"], ["centro", "Centrados"]]} cambiar={(v) => setDis({ alinear_titulos: v })} />
-            </Grupo>
-            <Interruptor texto="Títulos en MAYÚSCULAS" valor={m.diseno.mayusculas_titulos} cambiar={(v) => setDis({ mayusculas_titulos: v })} />
-          </div>
-        </section>
-
-        <section className="pila">
-          <h2 className="titulo-bloque">Diseño del menú</h2>
-          <Grupo titulo="Cómo se ven los platillos">
-            <Opciones valor={m.diseno.tarjetas} opciones={[["lista", "Lista"], ["cuadricula", "Cuadrícula de 2"], ["grande", "Foto grande"], ["compacta", "Compacta"]]} cambiar={(v) => setDis({ tarjetas: v })} />
-          </Grupo>
-          <div className="rejilla-2">
-            <Grupo titulo="Forma de la foto">
-              <Opciones valor={m.diseno.foto_forma} opciones={[["cuadrada", "Cuadrada"], ["redonda", "Redonda"], ["ancha", "Ancha"]]} cambiar={(v) => setDis({ foto_forma: v })} />
-            </Grupo>
-            <Grupo titulo="Lado de la foto">
-              <Opciones valor={m.diseno.foto_lado} opciones={[["izquierda", "Izquierda"], ["derecha", "Derecha"]]} cambiar={(v) => setDis({ foto_lado: v })} />
-            </Grupo>
-            <Grupo titulo="Esquinas">
-              <Opciones valor={m.radio} opciones={[["recto", "Rectas"], ["suave", "Suaves"], ["redondo", "Redondas"], ["pildora", "Muy redondas"]]} cambiar={(v) => set("radio", v)} />
-            </Grupo>
-            <Grupo titulo="Espacio">
-              <Opciones valor={m.diseno.densidad} opciones={[["compacta", "Apretado"], ["normal", "Normal"], ["amplia", "Amplio"]]} cambiar={(v) => setDis({ densidad: v })} />
-            </Grupo>
-            <Grupo titulo="Sombra de las tarjetas">
-              <Opciones valor={m.diseno.sombra} opciones={[["ninguna", "Sin sombra"], ["suave", "Suave"], ["marcada", "Marcada"]]} cambiar={(v) => setDis({ sombra: v })} />
-            </Grupo>
-            <Grupo titulo="Categorías">
-              <Opciones valor={m.diseno.categorias} opciones={[["chips", "Botones"], ["pastillas", "Pastillas de color"], ["subrayado", "Subrayado"]]} cambiar={(v) => setDis({ categorias: v })} />
-            </Grupo>
-          </div>
-          <Interruptor texto="Borde en las tarjetas" valor={m.diseno.borde} cambiar={(v) => setDis({ borde: v })} />
-          <Interruptor texto="Mostrar fotos de los platillos" valor={m.mostrar_fotos} cambiar={(v) => set("mostrar_fotos", v)} />
-          <Interruptor texto="Mostrar descripciones" valor={m.diseno.mostrar_descripciones} cambiar={(v) => setDis({ mostrar_descripciones: v })} />
-        </section>
-
-        <section className="pila">
-          <h2 className="titulo-bloque">Animaciones</h2>
-          <p className="pequeno suave">Si el cliente tiene activado "reducir movimiento" en su celular, se respetan y no se animan.</p>
-          <Grupo titulo="Al abrir el menú">
-            <Opciones valor={m.animaciones.entrada} opciones={[["ninguna", "Sin animación"], ["suave", "Aparecer"], ["deslizar", "Deslizar"], ["escala", "Crecer"], ["rebote", "Rebote"], ["cascada", "Cascada"]]} cambiar={(v) => setAnim({ entrada: v })} />
-          </Grupo>
-          <Grupo titulo="Al pasar o tocar un platillo">
-            <Opciones valor={m.animaciones.tarjetas} opciones={[["ninguna", "Nada"], ["elevar", "Se eleva"], ["brillo", "Destello"], ["inclinar", "Se inclina"]]} cambiar={(v) => setAnim({ tarjetas: v })} />
-          </Grupo>
-          <Grupo titulo="Botón del carrito">
-            <Opciones valor={m.animaciones.boton_carrito} opciones={[["ninguna", "Quieto"], ["pulso", "Late"], ["flotar", "Flota"], ["brillo", "Brilla"]]} cambiar={(v) => setAnim({ boton_carrito: v })} />
-          </Grupo>
-          <Grupo titulo="Fondo animado">
-            <Opciones valor={m.animaciones.fondo} opciones={[["ninguna", "Quieto"], ["degradado_vivo", "Colores en movimiento"], ["burbujas", "Burbujas"], ["destellos", "Destellos"]]} cambiar={(v) => setAnim({ fondo: v })} />
-          </Grupo>
-          <Grupo titulo="Velocidad">
-            <Opciones valor={m.animaciones.velocidad} opciones={[["lenta", "Lenta"], ["normal", "Normal"], ["rapida", "Rápida"]]} cambiar={(v) => setAnim({ velocidad: v })} />
-          </Grupo>
-          <Grupo titulo="Cuando alguien termina de pagar">
-            <Opciones valor={m.animaciones.celebrar_pago} opciones={[["ninguna", "Nada"], ["confeti", "Confeti"], ["chispas", "Chispas"], ["emoji", "Lluvia de emoji"]]} cambiar={(v) => setAnim({ celebrar_pago: v })} />
-          </Grupo>
-          <div className="fila" style={{ justifyContent: "flex-start", gap: 10 }}>
-            {m.animaciones.celebrar_pago === "emoji" && (
-              <input className="entrada" style={{ width: 90, textAlign: "center", fontSize: 22 }} value={m.animaciones.emoji_celebracion} maxLength={8} onChange={(e) => setAnim({ emoji_celebracion: e.target.value })} aria-label="Emoji" />
-            )}
-            {m.animaciones.celebrar_pago !== "ninguna" && (
-              <button type="button" className="btn btn-contorno btn-chico" onClick={() => setFestejo((n) => n + 1)}>
-                Probar festejo
-              </button>
-            )}
-          </div>
-        </section>
-
-        <section className="pila">
-          <h2 className="titulo-bloque">Textos</h2>
-          <div className="rejilla-2">
-            <label className="campo">
-              <span>Giro</span>
-              <select className="entrada" value={m.giro} onChange={(e) => set("giro", e.target.value)}>
-                {GIROS.map(([v, n]) => (
-                  <option key={v} value={v}>{n}</option>
-                ))}
-              </select>
-            </label>
-            <label className="campo">
-              <span>¿Cómo le dicen a la mesa?</span>
-              <input className="entrada" value={m.textos.palabra_mesa} maxLength={20} onChange={(e) => set("textos", { ...m.textos, palabra_mesa: e.target.value })} placeholder="Mesa, Barra, Lugar…" />
-            </label>
-          </div>
-          <label className="campo">
-            <span>Saludo grande</span>
-            <input className="entrada" value={m.textos.saludo} maxLength={60} onChange={(e) => set("textos", { ...m.textos, saludo: e.target.value })} />
-          </label>
-          <label className="campo">
-            <span>Debajo del saludo</span>
-            <input className="entrada" value={m.textos.subtitulo} maxLength={120} onChange={(e) => set("textos", { ...m.textos, subtitulo: e.target.value })} />
-          </label>
-          <label className="campo">
-            <span>Al terminar de pagar</span>
-            <input className="entrada" value={m.textos.gracias} maxLength={80} onChange={(e) => set("textos", { ...m.textos, gracias: e.target.value })} />
-          </label>
-        </section>
-
-        <section className="pila">
-          <h2 className="titulo-bloque">Propinas sugeridas</h2>
-          <div className="chips envolver">
-            {[0, 5, 10, 12, 15, 18, 20, 25].map((p) => (
-              <button key={p} className="chip" aria-pressed={m.propinas.includes(p)} onClick={() => set("propinas", m.propinas.includes(p) ? m.propinas.filter((x) => x !== p) : [...m.propinas, p].sort((a, b) => a - b))}>
-                {p === 0 ? "Sin propina" : `${p}%`}
-              </button>
-            ))}
-          </div>
+          {seccion === "animaciones" && (
+            <>
+              <div className="rejilla-2">
+                {m.animaciones.fondo === "emoji" && <CampoEmoji texto="Emoji del fondo" valor={m.animaciones.emoji_fondo} cambiar={(v) => poner("animaciones", { emoji_fondo: v })} />}
+                {m.animaciones.celebrar_pago === "emoji" && <CampoEmoji texto="Emoji del festejo" valor={m.animaciones.emoji_celebracion} cambiar={(v) => poner("animaciones", { emoji_celebracion: v })} />}
+              </div>
+              {m.animaciones.celebrar_pago !== "ninguna" && <button type="button" className="btn btn-contorno btn-chico" style={{ alignSelf: "flex-start" }} onClick={() => setFestejo((n) => n + 1)}>Probar festejo</button>}
+              <p className="pequeno suave" style={{ margin: 0 }}>Si tu cliente activó «reducir movimiento» en su celular, las animaciones se apagan.</p>
+            </>
+          )}
+          {seccion === "textos" && (
+            <>
+              <div className="rejilla-2">
+                <label className="campo">
+                  <span>Giro</span>
+                  <select className="entrada" value={m.giro} onChange={(e) => set("giro", e.target.value)}>
+                    {GIROS.map(([v, n]) => <option key={v} value={v}>{n}</option>)}
+                  </select>
+                </label>
+                {TEXTOS_CORTOS.map(([k, titulo, largo]) => <CampoTexto key={k} titulo={titulo} largo={largo} valor={m.textos[k]} cambiar={(v) => poner("textos", { [k]: v })} />)}
+              </div>
+              {TEXTOS_LARGOS.map(([k, titulo, largo]) => <CampoTexto key={k} titulo={titulo} largo={largo} valor={m.textos[k]} cambiar={(v) => poner("textos", { [k]: v })} />)}
+              <Grupo titulo="Propinas sugeridas">
+                <div className="chips envolver">
+                  {[0, 5, 10, 12, 15, 18, 20, 25].map((p) => (
+                    <button key={p} type="button" className="chip" aria-pressed={m.propinas.includes(p)} onClick={() => set("propinas", m.propinas.includes(p) ? m.propinas.filter((x) => x !== p) : [...m.propinas, p].sort((a, b) => a - b))}>
+                      {p === 0 ? "Sin propina" : `${p}%`}
+                    </button>
+                  ))}
+                </div>
+              </Grupo>
+            </>
+          )}
         </section>
 
         <div className="barra-guardar">
-          <button className="btn btn-fantasma" onClick={() => setM(original)} disabled={!cambiado}>
-            Deshacer
-          </button>
-          <button className="btn btn-oscuro" onClick={guardar} disabled={!cambiado || guardando}>
-            {guardando ? "Guardando…" : "Guardar diseño"}
-          </button>
+          <button type="button" className="btn btn-contorno ver-celular" onClick={() => document.querySelector(".vista-previa")?.scrollIntoView({ behavior: "smooth" })}>Ver cómo queda</button>
+          <button className="btn btn-fantasma" onClick={() => setM(original)} disabled={!cambiado}>Deshacer</button>
+          <button className="btn btn-oscuro" onClick={guardar} disabled={!cambiado || guardando || !m.textos.carrito.trim() || !m.textos.agregar.trim()}>{guardando ? "Guardando…" : "Guardar diseño"}</button>
         </div>
       </div>
-      <VistaCelular marca={m} nombre={config.restaurante.nombre} muestras={muestras} festejo={festejo} />
+      <VistaCelular marca={m} nombre={config.restaurante.nombre} muestras={muestras} festejo={festejo} vista={vista} toma={toma} ver={ver} />
     </div>
+  );
+}
+
+const TEXTOS_CORTOS: [keyof Marca["textos"], string, number][] = [["palabra_mesa", "¿Cómo le dicen a la mesa?", 20], ["carrito", "Botón del carrito", 30], ["agregar", "Botón de agregar", 20]];
+const TEXTOS_LARGOS: [keyof Marca["textos"], string, number][] = [["saludo", "Saludo grande", 60], ["subtitulo", "Debajo del saludo", 120], ["gracias", "Al cerrar la cuenta", 80], ["pie", "Al final del menú (redes, horario, wifi)", 160]];
+
+function CampoTexto({ titulo, largo, valor, cambiar }: { titulo: string; largo: number; valor: string; cambiar: (v: string) => void }) {
+  return (
+    <label className="campo">
+      <span>{titulo}</span>
+      <input className="entrada" value={valor} maxLength={largo} onChange={(e) => cambiar(e.target.value)} />
+    </label>
+  );
+}
+
+function CampoEmoji({ texto, valor, cambiar }: { texto: string; valor: string; cambiar: (v: string) => void }) {
+  return (
+    <label className="campo">
+      <span>{texto}</span>
+      <input className="entrada" style={{ width: 90, textAlign: "center", fontSize: 22 }} value={valor} maxLength={8} onChange={(e) => cambiar(e.target.value)} />
+    </label>
   );
 }
 
@@ -407,7 +494,9 @@ const MUESTRAS_BASE: Muestra[] = [
   { nombre: "Agua de horchata", descripcion: "Vaso de 500 ml.", precio_centavos: 4500, foto_url: null },
 ];
 
-function VistaCelular({ marca, nombre, muestras, festejo }: { marca: Marca; nombre: string; muestras: Muestra[]; festejo: number }) {
+type PropsVista = { marca: Marca; nombre: string; muestras: Muestra[]; festejo: number; vista: Vista; toma: number; ver: (v: Vista) => void };
+
+function VistaCelular({ marca, nombre, muestras, festejo, vista, toma, ver }: PropsVista) {
   const vars = useMemo(() => variablesDe(marca), [marca]);
   // Cambiar la llave reinicia las animaciones de entrada cuando el dueño cambia algo de ellas.
   const llave = `${marca.animaciones.entrada}-${marca.animaciones.velocidad}-${marca.diseno.tarjetas}`;
@@ -415,47 +504,84 @@ function VistaCelular({ marca, nombre, muestras, festejo }: { marca: Marca; nomb
   return (
     <div className="vista-previa">
       <span className="mayus suave">Así lo ven tus clientes</span>
+      <div className="chips envolver vista-pestanas" role="group" aria-label="Qué ver en el celular">
+        {VISTAS.map(([v, n]) => <button key={v} type="button" className="chip" aria-pressed={vista === v} onClick={() => ver(v)}>{n}</button>)}
+      </div>
       <div className="celular" style={vars as React.CSSProperties}>
-        <div key={llave} tabIndex={0} role="region" aria-label="Vista previa del menú" className={`celular-pantalla marca-raiz ${clasesDe(marca)}`}>
+        <div className={`celular-marco marca-raiz ${clasesDe(marca)}`} data-avisos={marca.estilo.avisos}>
           <FondoMarca marca={marca} contenido />
-          {marca.portada_url && <div className="portada" style={{ backgroundImage: `url("${marca.portada_url}")`, margin: "-34px -18px 0", height: 150, flex: "none" }} />}
-          <div className="fila pequeno" style={{ color: "var(--tinta-suave)", fontWeight: 600 }}>
-            <span>{marca.textos.palabra_mesa} 4 · {nombre}</span>
-          </div>
-          <div className="pila encabezado-menu" style={{ ["--gap" as string]: "4px" }}>
-            {marca.logo_url && <img src={marca.logo_url} alt="" className="logo-menu" style={{ maxHeight: 34 }} />}
-            <h3 className="display" style={{ fontSize: "calc(32px * var(--escala-texto))" }}>{marca.textos.saludo}</h3>
-            <p className="pequeno" style={{ color: "var(--tinta-suave)", margin: 0 }}>{marca.textos.subtitulo}</p>
-          </div>
-          <div className="chips categorias" style={{ position: "static", margin: 0, padding: "4px 0", background: "transparent", backdropFilter: "none", flex: "none" }}>
-            <span className="chip" role="button" aria-disabled="true" aria-pressed="true">Entradas</span>
-            <span className="chip">Fuertes</span>
-            <span className="chip">Bebidas</span>
-          </div>
-          <section className="seccion">
-            <h4 className="display titulo-seccion" style={{ fontSize: 22, margin: "2px 0 8px" }}>Entradas</h4>
-            <div className="pila">
-              {platillos.map((p) => (
-                <div key={p.nombre} className="platillo">
-                  {marca.mostrar_fotos && (p.foto_url ? <img src={p.foto_url} alt="" className="platillo-foto" /> : <span className="platillo-foto inicial display">{p.nombre[0]}</span>)}
-                  <span className="platillo-texto">
-                    <b style={{ fontSize: 14 }}>{p.nombre}</b>
-                    {p.descripcion && <span className="pequeno" style={{ color: "var(--tinta-suave)", fontSize: 12 }}>{p.descripcion}</span>}
-                    <span className="fila">
-                      <span className="mono negrita" style={{ fontSize: 13 }}>{pesos(p.precio_centavos)}</span>
-                      <span className="mas" style={{ width: 26, height: 26, fontSize: 18 }}>+</span>
-                    </span>
-                  </span>
+          <div key={llave} className="celular-pantalla" tabIndex={0} role="region" aria-label="Vista previa">
+            {vista === "carga" ? (
+              <>
+                <Carga key={marca.estilo.carga} marca={marca} />
+                <div className="hueso qr-vacio" style={{ margin: "0 auto" }} />
+                <div className="hueso hueso-linea" style={{ margin: "0 auto 60px" }} />
+              </>
+            ) : (
+              <>
+                {marca.portada_url && <div className="portada" style={{ backgroundImage: `url("${marca.portada_url}")`, margin: "-34px -20px 0", height: 150, flex: "none" }} />}
+                <div className="fila pequeno" style={{ color: "var(--tinta-suave)", fontWeight: 600 }}>
+                  <span>{marca.textos.palabra_mesa} 4 · {nombre}</span>
                 </div>
-              ))}
-            </div>
-          </section>
-          <div className="carrito-previa">
-            <div className="carrito-flotante">
-              <span>Ver carrito de la mesa</span>
-              <span className="mono">{pesos(17500)}</span>
-            </div>
+                <div className="pila encabezado-menu" style={{ ["--gap" as string]: "4px" }}>
+                  {marca.logo_url && <img src={marca.logo_url} alt="" className="logo-menu" />}
+                  <h3 className="display" style={{ fontSize: "calc(34px * var(--escala-titulos))" }}>{marca.textos.saludo}</h3>
+                  <p className="pequeno" style={{ color: "var(--tinta-suave)", margin: 0 }}>{marca.textos.subtitulo}</p>
+                </div>
+                <div className="chips categorias categorias-previa">
+                  <span className="chip" role="button" aria-disabled="true" aria-pressed="true">Entradas</span>
+                  <span className="chip">Fuertes</span>
+                  <span className="chip">Bebidas</span>
+                </div>
+                <section className="seccion">
+                  <h4 className="display titulo-seccion" style={{ margin: "2px 0 10px" }}>Entradas</h4>
+                  <div className="pila">
+                    {platillos.map((p) => (
+                      <div key={p.nombre} className="platillo">
+                        {marca.mostrar_fotos && (p.foto_url ? <img src={p.foto_url} alt="" className="platillo-foto" /> : <span className="platillo-foto inicial display">{p.nombre[0]}</span>)}
+                        <span className="platillo-texto">
+                          <b>{p.nombre}</b>
+                          {p.descripcion && <span className="pequeno suave">{p.descripcion}</span>}
+                          <span className="fila">
+                            <span className="mono negrita">{pesos(p.precio_centavos)}</span>
+                            <span className="mas">+</span>
+                          </span>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+                {marca.textos.pie && <p className="pie-menu suave centro">{marca.textos.pie}</p>}
+                <div className="carrito-previa">
+                  <div className="carrito-flotante">
+                    <span>{marca.textos.carrito}</span>
+                    <span className="mono">{pesos(17500)}</span>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
+          {vista === "ventana" && (
+            <>
+              <div className="velo-previa" />
+              <div key={`${toma}-${marca.estilo.ventana_entrada}`} className="hoja hoja-previa">
+                <div className="hoja-contenido pila" style={{ ["--gap" as string]: "14px" }}>
+                  <h3 className="display" style={{ fontSize: 30 }}>{platillos[0].nombre}</h3>
+                  <p className="pequeno suave" style={{ margin: 0 }}>{platillos[0].descripcion}</p>
+                  <span className="entrada campo-previa suave">Sin cebolla, término medio…</span>
+                  <span className="btn btn-primario btn-bloque">{marca.textos.agregar} · <span className="mono">{pesos(platillos[0].precio_centavos)}</span></span>
+                </div>
+                <span className="hoja-cerrar" aria-hidden="true">×</span>
+              </div>
+            </>
+          )}
+          {vista === "aviso" && <div key={`${toma}-${marca.estilo.avisos}`} className="toast toast-previa">{platillos[0].nombre} va al carrito de la mesa</div>}
+          {vista === "bienvenida" &&
+            (marca.estilo.bienvenida === "ninguna" ? (
+              <div className="toast toast-previa">Sin bienvenida: el menú sale directo</div>
+            ) : (
+              <div key={`${toma}-${marca.estilo.bienvenida}`} className="bienvenida bienvenida-previa" aria-hidden="true">{marca.logo_url ? <img src={marca.logo_url} alt="" /> : <span className="display">{nombre}</span>}</div>
+            ))}
         </div>
       </div>
       {festejo > 0 && <Celebracion key={festejo} marca={marca} />}

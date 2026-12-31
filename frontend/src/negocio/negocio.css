@@ -90,7 +90,7 @@
 .editor { max-width: 640px; }
 .titulo-bloque { font-size: 15px; margin: 0; }
 .vista-previa { position: sticky; top: 22px; display: grid; gap: 12px; justify-items: center; }
-.temas { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.temas { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
 .tema { border: 1px solid var(--linea); border-radius: 14px; padding: 14px; display: grid; gap: 10px; text-align: left; transition: transform 0.15s var(--ease); }
 .tema:hover { transform: translateY(-2px); }
 .tema-muestras { display: flex; gap: 4px; }
@@ -114,15 +114,30 @@ input[role="switch"]::after { content: ""; position: absolute; top: 3px; left: 3
 input[role="switch"]:checked { background: var(--exito); }
 input[role="switch"]:checked::after { transform: translateX(18px); }
 
+.ver-celular { display: none; }
+.vista-pestanas { justify-content: center; }
+.vista-pestanas .chip { min-height: 36px; padding: 5px 12px; font-size: 13px; }
+.editor .chip[aria-current="true"] { background: var(--tinta); border-color: var(--tinta); color: var(--fondo); }
+.grupo-opcion .chip { min-height: 40px; }
+/* El celular usa el mismo CSS que el menú real; aquí solo se acomoda dentro del marco. */
 .celular { width: 340px; height: 680px; border-radius: 44px; padding: 12px; background: #17181a; box-shadow: 0 30px 60px -25px rgba(0,0,0,.45); }
-.celular-pantalla { height: 100%; border-radius: 34px; overflow: hidden; background: var(--fondo); color: var(--tinta); font-family: var(--f-texto); padding: 34px 18px 18px; display: flex; flex-direction: column; gap: 12px; }
-.celular .chip { padding: 6px 12px; font-size: 12px; border-color: var(--linea); background: var(--superficie); color: var(--tinta); }
-.celular .chip[aria-pressed="true"] { background: var(--tinta); color: var(--fondo); border-color: var(--tinta); }
-.celular .platillo { display: flex; gap: 12px; background: var(--superficie); border: 1px solid var(--linea); border-radius: var(--radio-tarjeta); padding: 10px; }
-.celular .platillo-foto.inicial { display: grid; place-items: center; border-radius: calc(var(--radio-tarjeta) - 6px); color: var(--acento); background: var(--acento-suave); flex: none; }
-.celular .platillo-texto { display: flex; flex-direction: column; gap: 2px; flex: 1; }
-.celular .mas { border-radius: 99px; background: var(--acento); color: var(--sobre-acento); display: grid; place-items: center; }
-.celular .btn-primario { border-radius: var(--radio-boton); padding: 0 18px; }
+.celular-marco { height: 100%; border-radius: 34px; overflow: hidden; background: var(--fondo); color: var(--tinta); font-family: var(--f-texto); }
+.celular-pantalla { height: 100%; overflow: hidden auto; scrollbar-width: none; padding: 34px 20px 18px; display: flex; flex-direction: column; gap: 12px; }
+.celular-pantalla::-webkit-scrollbar { display: none; }
+.celular .chip { min-height: 0; padding: 6px 12px; font-size: 12px; }
+.celular .platillo b { font-size: 14px; }
+.celular .platillo .pequeno { font-size: 12px; }
+.celular .platillo-foto { width: 72px; height: 72px; }
+.celular .categorias-previa { position: static; margin: 0; padding: 4px 0; background: transparent; backdrop-filter: none; flex: none; }
+.celular .hoja-previa { position: absolute; }
+.celular .e-ventana-completa .hoja-previa { height: 100%; max-height: 100%; }
+.celular .e-ventana-completa .hoja-cerrar { position: absolute; right: 14px; }
+.velo-previa { position: absolute; inset: 0; background: rgb(20 18 16 / 50%); }
+.campo-previa { display: flex; align-items: center; font-size: 14px; }
+.toast-previa { position: absolute; top: 24px; }
+.bienvenida-previa { position: absolute; }
+.carrito-previa { position: sticky; bottom: 0; margin-top: auto; padding-top: 8px; }
+.carrito-previa .carrito-flotante { position: relative; left: auto; transform: none; bottom: auto; width: 100%; min-height: 48px; font-size: 14px; }
 
 .opcion-metodo { display: flex; gap: 12px; align-items: flex-start; padding: 14px; border: 1.5px solid var(--linea); border-radius: 12px; background: var(--superficie); cursor: pointer; }
 .opcion-metodo.elegida { border-color: var(--tinta); }
@@ -156,7 +171,9 @@ input[role="switch"]:checked::after { transform: translateX(18px); }
 
 @media (max-width: 1100px) {
   .editor-con-vista { grid-template-columns: 1fr; }
-  .vista-previa { position: static; }
+  .vista-previa { position: static; scroll-margin-top: 12px; }
+  .ver-celular { display: inline-flex; margin-right: auto; }
+  .barra-guardar .btn { padding: 0 14px; }
   .temas, .fuentes { grid-template-columns: repeat(2, 1fr); }
 }
 @media (max-width: 860px) {
@@ -198,16 +215,6 @@ input[role="switch"]:checked::after { transform: translateX(18px); }
 .color .hex:focus { color: var(--tinta); text-decoration: underline; }
 .alerta.aviso-suave { background: color-mix(in oklab, var(--aviso) 12%, #fff); color: color-mix(in oklab, var(--aviso) 70%, #000); display: grid; gap: 4px; }
 .fuentes { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
-.celular-pantalla.marca-raiz { overflow-y: auto; scrollbar-width: none; position: relative; isolation: isolate; }
-.celular-pantalla.marca-raiz::-webkit-scrollbar { display: none; }
-.celular .platillo-foto:not(.inicial) { width: 64px; height: 64px; object-fit: cover; border-radius: calc(var(--radio-tarjeta) - 6px); flex: none; }
-.celular .platillo-foto.inicial { width: 64px; height: 64px; font-size: 30px; }
-.celular .dis-compacta .platillo-foto, .celular.dis-compacta .platillo-foto { width: 46px; height: 46px; }
-.celular .foto-ancha .platillo-foto, .celular-pantalla.foto-ancha .platillo-foto { width: 86px; height: 60px; }
-.celular-pantalla.dis-cuadricula .platillo-foto, .celular-pantalla.dis-grande .platillo-foto { width: 100%; height: auto; }
-.celular-pantalla.dis-cuadricula .platillo b { font-size: 13px !important; }
-.carrito-previa { position: sticky; bottom: 0; margin-top: auto; padding-top: 8px; }
-.carrito-previa .carrito-flotante { position: relative; left: auto; transform: none; bottom: auto; width: 100%; min-height: 46px; font-size: 14px; }
 .vista-previa .celebracion { position: fixed; }
 
 /* Acceso y personal */
