@@ -46,6 +46,7 @@ ESTADOS_PAGO = ("creando_cobro", "pendiente", "pagado", "expirado", "fallido", "
 # Estados que todavía apartan porciones (ver servicios/consumo.py).
 ESTADOS_RESERVA = ("creando_cobro", "pendiente")
 TIPOS_SALDO = ("excedente_pago", "cancelacion", "uso", "devolucion", "ajuste")
+ESTADOS_PROPUESTA = ("pendiente", "aceptada", "rechazada", "retirada")
 ESTADOS_INCIDENCIA = ("abierta", "resuelta", "descartada")
 
 # Folios cortos y crecientes para tickets, numRef de pey (1 a 7 dígitos) y facturación futura.
@@ -77,6 +78,8 @@ class Restaurante(Base):
     apertura_sesion: Mapped[str] = mapped_column(String(20), default="cliente")
     comensal_puede_enviar: Mapped[bool] = mapped_column(Boolean, default=True)
     pide_codigo_sesion: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Apagado: cada pantalla manda su propio número de personas al dividir, como antes.
+    dividir_por_acuerdo: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     # pey pide al menos 360 s; 10 min por defecto (decisión del 12 dic).
     vigencia_qr_s: Mapped[int] = mapped_column(Integer, default=600, server_default="600")
     # Tema y textos del menú, y ajustes de la impresora de tickets (ver servicios/marca.py).
@@ -205,6 +208,7 @@ class Item(Base):
         CheckConstraint("precio_unitario_centavos > 0", name="ck_item_precio"),
         CheckConstraint("cantidad > 0", name="ck_item_cantidad"),
         Index("ix_item_carrito", "sesion_id", postgresql_where=text("ronda_id IS NULL")),
+        Index("uq_item_cliente", "sesion_id", "cliente_item_id", unique=True),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -220,6 +224,8 @@ class Item(Base):
     cancelado: Mapped[bool] = mapped_column(Boolean, default=False)
     cancelado_por_staff: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("usuario_staff.id"))
     motivo_cancelacion: Mapped[str | None] = mapped_column(Text)
+    # Lo genera la pantalla una vez por alta: si el envío se repite, no agrega otro platillo.
+    cliente_item_id: Mapped[str | None] = mapped_column(String(80))
     creado_en: Mapped[datetime] = _ahora()
 
 
@@ -238,6 +244,45 @@ class Porcion(Base):
     comensal_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("comensal.id"), index=True)
     partes: Mapped[int] = mapped_column(Integer, default=1)
     monto_centavos: Mapped[int] = mapped_column(Integer)
+    # Quien deja de compartir conserva su fila en 0: un cobro anterior puede seguir apuntando a ella.
+    retirada: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+
+
+class PropuestaReparto(Base):
+    """Reparto que haría pagar más a otra persona: se aplica cuando todas las afectadas aceptan."""
+
+    __tablename__ = "propuesta_reparto"
+    __table_args__ = (
+        CheckConstraint(_en("estado", ESTADOS_PROPUESTA), name="ck_propuesta_estado"),
+        Index("uq_propuesta_pendiente", "item_id", unique=True, postgresql_where=text("estado = 'pendiente'")),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    sesion_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sesion_mesa.id"), index=True)
+    item_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("item.id", ondelete="CASCADE"))
+    propuesta_por: Mapped[uuid.UUID] = mapped_column(ForeignKey("comensal.id"))
+    participantes: Mapped[list] = mapped_column(JSONB)  # [{comensal_id, partes}]
+    por_aceptar: Mapped[list] = mapped_column(JSONB)  # ids de quienes faltan de aceptar
+    estado: Mapped[str] = mapped_column(String(10), default="pendiente", server_default="pendiente")
+    creada_en: Mapped[datetime] = _ahora()
+    resuelta_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Division(Base):
+    """Entre cuántos divide la mesa. Cada pago con division_id toma una parte (ver servicios/division.py)."""
+
+    __tablename__ = "division"
+    __table_args__ = (
+        CheckConstraint("personas BETWEEN 1 AND 50", name="ck_division_personas"),
+        Index("uq_division_activa", "sesion_id", unique=True, postgresql_where=text("terminada_en IS NULL")),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    sesion_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sesion_mesa.id"))
+    personas: Mapped[int] = mapped_column(Integer)
+    acordada_por: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("comensal.id"))  # vacío = el mesero
+    creada_en: Mapped[datetime] = _ahora()
+    terminada_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Pago(Base):
@@ -274,6 +319,7 @@ class Pago(Base):
             unique=True,
             postgresql_where=text("estado IN ('creando_cobro', 'pendiente')"),
         ),
+        Index("ix_pago_division", "division_id", postgresql_where=text("division_id IS NOT NULL")),
         Index("ix_pago_pendientes_vencen", "expira_en", postgresql_where=text("estado = 'pendiente'")),
     )
 
@@ -286,6 +332,7 @@ class Pago(Base):
     beneficiario_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("comensal.id"))
     metodo: Mapped[str] = mapped_column(String(10))
     opcion: Mapped[str] = mapped_column(String(20))
+    division_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("division.id"))
     monto_consumo_centavos: Mapped[int] = mapped_column(Integer)
     propina_centavos: Mapped[int] = mapped_column(Integer, default=0)
     total_centavos: Mapped[int] = mapped_column(Integer)

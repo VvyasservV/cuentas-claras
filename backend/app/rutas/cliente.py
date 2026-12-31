@@ -17,7 +17,7 @@ from app import db as base, seguridad
 from app.db import sesion_db
 from app.dependencias import comensal_actual, config
 from app.modelos import Categoria, Comensal, Pago, Platillo, SesionMesa
-from app.servicios import cobros, marca as marcas, pagos, pedidos, sesiones, tiempo_real
+from app.servicios import cobros, division, marca as marcas, pagos, pedidos, propuestas, sesiones, tiempo_real
 
 router = APIRouter(prefix="/api", tags=["cliente"])
 
@@ -33,11 +33,17 @@ class NuevoItem(BaseModel):
     notas: str = Field(default="", max_length=200)
     # Opcional: para agregar un platillo ya compartido (o para otra persona) en una sola llamada.
     participantes: list[Participante] | None = Field(default=None, min_length=1, max_length=30)
+    # Lo genera la pantalla una vez por alta: si el envío se repite, no se duplica el platillo.
+    cliente_item_id: str | None = Field(default=None, min_length=8, max_length=80)
 
 
 class EditarItem(BaseModel):
     cantidad: int | None = Field(default=None, ge=1, le=pedidos.MAX_CANTIDAD)
     notas: str | None = Field(default=None, max_length=200)
+
+
+class Dividir(BaseModel):
+    personas: int = Field(ge=1, le=50)
 
 
 class PagoCodi(BaseModel):
@@ -171,10 +177,14 @@ async def _responder(db: AsyncSession, sesion_id: uuid.UUID, yo: Comensal) -> di
 
 
 @router.post("/sesiones/{sesion_id}/items", status_code=201)
-async def agregar_item(sesion_id: uuid.UUID, datos: NuevoItem, db: AsyncSession = Depends(sesion_db), yo: Comensal | None = Depends(comensal_actual)):
-    item = await pedidos.agregar(db, sesion_id, _yo(yo), datos.platillo_id, datos.cantidad, datos.notas)
-    if datos.participantes:
-        await pedidos.compartir(db, sesion_id, _yo(yo), item.id, [(p.comensal_id, p.partes) for p in datos.participantes])
+async def agregar_item(sesion_id: uuid.UUID, datos: NuevoItem, response: Response, db: AsyncSession = Depends(sesion_db), yo: Comensal | None = Depends(comensal_actual)):
+    _, nuevo = await pedidos.agregar(
+        db, sesion_id, _yo(yo), datos.platillo_id, datos.cantidad, datos.notas,
+        participantes=[(p.comensal_id, p.partes) for p in datos.participantes] if datos.participantes else None,
+        cliente_item_id=datos.cliente_item_id,
+    )
+    if not nuevo:
+        response.status_code = 200
     return await _responder(db, sesion_id, yo)
 
 
@@ -191,8 +201,30 @@ async def quitar_item(sesion_id: uuid.UUID, item_id: uuid.UUID, db: AsyncSession
 
 
 @router.put("/sesiones/{sesion_id}/items/{item_id}/participantes")
-async def compartir(sesion_id: uuid.UUID, item_id: uuid.UUID, datos: list[Participante], db: AsyncSession = Depends(sesion_db), yo: Comensal | None = Depends(comensal_actual)):
-    await pedidos.compartir(db, sesion_id, _yo(yo), item_id, [(p.comensal_id, p.partes) for p in datos])
+async def compartir(sesion_id: uuid.UUID, item_id: uuid.UUID, datos: list[Participante], response: Response, db: AsyncSession = Depends(sesion_db), yo: Comensal | None = Depends(comensal_actual)):
+    """200 si se aplicó; 202 si alguien pagaría más y quedó como propuesta por aceptar."""
+    if not await propuestas.repartir(db, sesion_id, _yo(yo), item_id, [(p.comensal_id, p.partes) for p in datos]):
+        response.status_code = 202
+    return await _responder(db, sesion_id, yo)
+
+
+@router.post("/sesiones/{sesion_id}/propuestas/{propuesta_id}/aceptar")
+async def aceptar_propuesta(sesion_id: uuid.UUID, propuesta_id: uuid.UUID, db: AsyncSession = Depends(sesion_db), yo: Comensal | None = Depends(comensal_actual)):
+    await propuestas.aceptar(db, sesion_id, _yo(yo), propuesta_id)
+    return await _responder(db, sesion_id, yo)
+
+
+@router.post("/sesiones/{sesion_id}/propuestas/{propuesta_id}/rechazar")
+async def rechazar_propuesta(sesion_id: uuid.UUID, propuesta_id: uuid.UUID, db: AsyncSession = Depends(sesion_db), yo: Comensal | None = Depends(comensal_actual)):
+    await propuestas.rechazar(db, sesion_id, _yo(yo), propuesta_id)
+    return await _responder(db, sesion_id, yo)
+
+
+@router.post("/sesiones/{sesion_id}/division")
+async def acordar_division(sesion_id: uuid.UUID, datos: Dividir, db: AsyncSession = Depends(sesion_db), yo: Comensal | None = Depends(comensal_actual)):
+    """Entre cuántos se divide lo que falta. Vale para toda la mesa."""
+    await _sesion_del_comensal(db, sesion_id, yo)
+    await division.acordar(db, sesion_id, datos.personas, sesiones.Actor("comensal", yo.id))
     return await _responder(db, sesion_id, yo)
 
 

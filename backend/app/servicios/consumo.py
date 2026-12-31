@@ -13,7 +13,7 @@ from typing import Any
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modelos import AplicacionPago, Item, MovimientoSaldo, Pago, Porcion, Ronda
+from app.modelos import AplicacionPago, Division, Item, MovimientoSaldo, Pago, Porcion, PropuestaReparto, Restaurante, Ronda, SesionMesa
 from app.servicios import reparto
 
 
@@ -59,10 +59,62 @@ async def items_de_sesion(db: AsyncSession, sesion_id: uuid.UUID) -> tuple[list[
     items = list(await db.scalars(select(Item).where(Item.sesion_id == sesion_id).order_by(Item.creado_en, Item.id)))
     porciones: dict[uuid.UUID, list[Porcion]] = defaultdict(list)
     if items:
-        filas = await db.scalars(select(Porcion).where(Porcion.item_id.in_([i.id for i in items])).order_by(Porcion.comensal_id))
+        filas = await db.scalars(select(Porcion).where(Porcion.item_id.in_([i.id for i in items]), Porcion.retirada.is_(False)).order_by(Porcion.comensal_id))
         for p in filas:
             porciones[p.item_id].append(p)
     return items, porciones
+
+
+async def porciones_activas(db: AsyncSession, item_id: uuid.UUID) -> list[Porcion]:
+    return list(await db.scalars(select(Porcion).where(Porcion.item_id == item_id, Porcion.retirada.is_(False))))
+
+
+async def division_activa(db: AsyncSession, sesion_id: uuid.UUID) -> tuple[Division | None, int]:
+    """El acuerdo vigente de la mesa y cuántas partes ya se tomaron (pagadas o con un cobro vivo)."""
+    division = await db.scalar(
+        select(Division)
+        .join(SesionMesa, SesionMesa.id == Division.sesion_id)
+        .join(Restaurante, Restaurante.id == SesionMesa.restaurante_id)
+        .where(Division.sesion_id == sesion_id, Division.terminada_en.is_(None), Restaurante.dividir_por_acuerdo.is_(True))
+    )
+    if division is None:
+        return None, 0
+    return division, int(await db.scalar(select(func.count()).select_from(Pago).where(Pago.division_id == division.id, _vigente())))
+
+
+async def _division_json(db: AsyncSession, sesion_id: uuid.UUID, disponible: int) -> dict[str, Any] | None:
+    division, tomadas = await division_activa(db, sesion_id)
+    if division is None or tomadas >= division.personas:
+        return None
+    restantes = division.personas - tomadas
+    return {
+        "personas": division.personas,
+        "tomadas": tomadas,
+        "restantes": restantes,
+        "cuota_centavos": reparto.cuota(disponible, restantes),
+        "acordada_por": str(division.acordada_por) if division.acordada_por else None,
+    }
+
+
+async def _propuestas_json(db: AsyncSession, sesion_id: uuid.UUID, items: list[Item]) -> list[dict[str, Any]]:
+    por_id = {i.id: i for i in items}
+    filas = await db.scalars(
+        select(PropuestaReparto)
+        .where(PropuestaReparto.sesion_id == sesion_id, PropuestaReparto.estado == "pendiente")
+        .order_by(PropuestaReparto.creada_en)
+    )
+    return [
+        {
+            "id": str(p.id),
+            "item_id": str(p.item_id),
+            "propuesta_por": str(p.propuesta_por),
+            "por_aceptar": p.por_aceptar,
+            "montos": reparto.porciones_de_item(
+                importe_item(por_id[p.item_id]), sorted((x["comensal_id"], x["partes"]) for x in p.participantes)
+            ),
+        }
+        for p in filas
+    ]
 
 
 def importe_item(item: Item) -> int:
@@ -100,7 +152,7 @@ async def detalle(db: AsyncSession, sesion_id: uuid.UUID) -> dict[str, Any]:
     rondas = list(await db.scalars(select(Ronda).where(Ronda.sesion_id == sesion_id).order_by(Ronda.numero)))
     por_ronda: dict[uuid.UUID, list[dict]] = defaultdict(list)
     carrito = []
-    consumo = pagado = reservado = 0
+    consumo = pagado = reservado = disponible = 0
     por_comensal: dict[str, dict[str, int]] = defaultdict(lambda: {"consumo_centavos": 0, "pagado_centavos": 0, "pendiente_centavos": 0})
     for item in items:
         j = _item_json(item, porciones[item.id], pagos)
@@ -119,6 +171,7 @@ async def detalle(db: AsyncSession, sesion_id: uuid.UUID) -> dict[str, Any]:
             fila["pendiente_centavos"] += p.monto_centavos - a
             pagado += a
             reservado += r
+            disponible += max(0, p.monto_centavos - a - r)
     return {
         "carrito": carrito,
         "rondas": [
@@ -134,6 +187,8 @@ async def detalle(db: AsyncSession, sesion_id: uuid.UUID) -> dict[str, Any]:
             "saldo_a_favor": await saldos_a_favor(db, sesion_id),
         },
         "pagos": await pagos_de_sesion(db, sesion_id),
+        "division": await _division_json(db, sesion_id, disponible),
+        "propuestas": await _propuestas_json(db, sesion_id, items),
     }
 
 

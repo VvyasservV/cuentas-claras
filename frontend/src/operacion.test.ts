@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { crearOperacion } from "./operacion";
 
-describe("id de cada cobro del mesero", () => {
+describe("id de cada envío", () => {
   it("se conserva si se repite el mismo cobro", () => {
     const op = crearOperacion();
     expect(op.idPara({ metodo: "efectivo", monto: 100 })).toBe(op.idPara({ metodo: "efectivo", monto: 100 }));

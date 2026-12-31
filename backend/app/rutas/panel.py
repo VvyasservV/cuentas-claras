@@ -50,6 +50,7 @@ async def ver_config(staff: UsuarioStaff = Depends(staff_actual), db: AsyncSessi
             "apertura_sesion": r.apertura_sesion,
             "comensal_puede_enviar": r.comensal_puede_enviar,
             "pide_codigo_sesion": r.pide_codigo_sesion,
+            "dividir_por_acuerdo": r.dividir_por_acuerdo,
         },
     }
 
@@ -81,6 +82,7 @@ class Ajustes(BaseModel):
     apertura_sesion: str | None = None
     comensal_puede_enviar: bool | None = None
     pide_codigo_sesion: bool | None = None
+    dividir_por_acuerdo: bool | None = None
 
 
 @router.patch("/ajustes")

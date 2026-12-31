@@ -160,6 +160,14 @@ def repartir_propina(propina_total: int, consumos: Sequence[int]) -> list[int]:
     return [partes[i] for i in range(len(consumos))]
 
 
+def cuota(disponible: int, partes: int) -> int:
+    """La siguiente parte de dividir `disponible` entre `partes`.
+
+    Hacia arriba: pagando una tras otra, todas difieren a lo más un centavo y la última cierra exacto.
+    """
+    return -(-disponible // partes)
+
+
 def _aplicar_monto(porciones: Sequence[Porcion], comensal_id: Hashable, monto: int) -> dict[Hashable, int]:
     """Aplica `monto` primero a las porciones del comensal y el resto proporcional."""
     aplicaciones: dict[Hashable, int] = {}
@@ -203,8 +211,7 @@ def planear_pago(
     elif opcion is Opcion.DIVIDIR:
         if not personas or personas < 1:
             raise ErrorReparto("dividir necesita el número de personas que faltan")
-        cuota = -(-disponible // personas)  # hacia arriba: el último paga el residuo exacto
-        aplicaciones = _aplicar_monto(porciones, comensal_id, cuota)
+        aplicaciones = _aplicar_monto(porciones, comensal_id, cuota(disponible, personas))
     else:  # OTRA_CANTIDAD
         if monto is None or monto <= 0:
             raise ErrorReparto("otra cantidad necesita un monto positivo")

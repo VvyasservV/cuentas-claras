@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.cifrado import Cifrador
 from app.config import Config
 from app.modelos import Mesa, Pago, Restaurante, SesionMesa
-from app.servicios import pagos, reparto, sesiones
+from app.servicios import division, pagos, reparto, sesiones
 from app.servicios.pagos import ErrorPago, Solicitud
 from app.servicios.pey import ClientePey, PeyError, PeyHttp, PeySimulado, a_pesos, es_llave
 from app.servicios.transacciones import ERRORES_PEY, aplicar_pagadas, avisar, pagadas_del_qr
@@ -192,6 +192,9 @@ async def cancelar_codi(
 
 async def cotizar(db: AsyncSession, sesion_id: uuid.UUID, solicitud: Solicitud) -> dict[str, int]:
     """Lo que costaría el pago ahora mismo. No reserva nada: al confirmar se recalcula."""
+    personas = solicitud.personas
+    if solicitud.opcion == "dividir":
+        personas, _ = await division.partes_libres(db, await db.get(SesionMesa, sesion_id), personas)
     porciones = await pagos.porciones_pagables(db, sesion_id)
     try:
         plan = reparto.planear_pago(
@@ -199,7 +202,7 @@ async def cotizar(db: AsyncSession, sesion_id: uuid.UUID, solicitud: Solicitud) 
             solicitud.beneficiario_id or solicitud.pagador_id,
             solicitud.opcion,
             monto=solicitud.monto,
-            personas=solicitud.personas,
+            personas=personas,
             propina_porcentaje=solicitud.propina_porcentaje,
             propina_monto=solicitud.propina_monto,
         )

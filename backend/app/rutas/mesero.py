@@ -16,7 +16,7 @@ from app import db as base
 from app.db import sesion_db
 from app.dependencias import con_rol
 from app.modelos import Mesa, Pago, SesionMesa, UsuarioStaff
-from app.servicios import cobros, pagos, pedidos, sesiones, tiempo_real
+from app.servicios import cobros, division, pagos, pedidos, sesiones, tiempo_real
 
 router = APIRouter(prefix="/api/mesero", tags=["mesero"])
 mesero = con_rol("mesero", "dueno")
@@ -60,6 +60,10 @@ class CobroManual(BaseModel):
     referencia: str | None = Field(default=None, max_length=80)
     # Lo genera la pantalla del mesero una vez por cobro: si el botón se aprieta dos veces, no duplica.
     operacion_id: str = Field(min_length=8, max_length=80)
+
+
+class Dividir(BaseModel):
+    personas: int = Field(ge=1, le=50)
 
 
 class Cerrar(BaseModel):
@@ -179,6 +183,12 @@ async def cobrar(sesion_id: uuid.UUID, datos: CobroManual, response: Response, s
         response.status_code = 200
     await db.commit()
     return {"nuevo": nuevo, "pago": pagos.resumen(pago), "sesion": await _snapshot(db, sesion_id)}
+
+
+@router.post("/sesiones/{sesion_id}/division")
+async def acordar_division(sesion_id: uuid.UUID, datos: Dividir, staff: UsuarioStaff = Depends(mesero), db: AsyncSession = Depends(sesion_db)):
+    await division.acordar(db, sesion_id, datos.personas, sesiones.Actor("staff", staff.id), staff.restaurante_id)
+    return await _snapshot(db, sesion_id)
 
 
 @router.post("/pagos/{pago_id}/cancelar")

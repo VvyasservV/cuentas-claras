@@ -25,7 +25,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modelos import AplicacionPago, Comensal, Item, MovimientoSaldo, Pago, Porcion, SesionMesa
-from app.servicios import consumo, reparto
+from app.servicios import consumo, division, reparto
 from app.servicios.sesiones import Actor, ErrorSesion, auditar, bloquear_sesion
 
 MONTO_MAX = 10_000_000  # $100,000 en centavos: ninguna cuenta de mesa llega ahí
@@ -64,7 +64,7 @@ async def porciones_pagables(db: AsyncSession, sesion_id: uuid.UUID, excluir_pag
         await db.execute(
             select(Porcion.id, Porcion.item_id, Porcion.comensal_id, Porcion.monto_centavos)
             .join(Item, Item.id == Porcion.item_id)
-            .where(Item.sesion_id == sesion_id, Item.ronda_id.is_not(None), Item.cancelado.is_(False))
+            .where(Item.sesion_id == sesion_id, Item.ronda_id.is_not(None), Item.cancelado.is_(False), Porcion.retirada.is_(False))
             .order_by(Item.creado_en, Item.id, Porcion.comensal_id)
         )
     )
@@ -130,6 +130,9 @@ async def reservar(
         if activo is not None:
             raise ErrorPago("Ya tienes un cobro en curso; cancélalo o espera a que venza")
 
+    personas, division_id = solicitud.personas, None
+    if solicitud.opcion == "dividir":
+        personas, division_id = await division.partes_libres(db, sesion, personas, crear_como=actor)
     porciones = await porciones_pagables(db, sesion.id)
     try:
         plan = reparto.planear_pago(
@@ -137,7 +140,7 @@ async def reservar(
             solicitud.beneficiario_id or solicitud.pagador_id,
             solicitud.opcion,
             monto=solicitud.monto,
-            personas=solicitud.personas,
+            personas=personas,
             propina_porcentaje=solicitud.propina_porcentaje,
             propina_monto=solicitud.propina_monto,
         )
@@ -156,6 +159,7 @@ async def reservar(
         beneficiario_id=solicitud.beneficiario_id,
         metodo=solicitud.metodo,
         opcion=solicitud.opcion,
+        division_id=division_id,
         monto_consumo_centavos=plan.consumo,
         propina_centavos=plan.propina,
         total_centavos=plan.total,

@@ -3,10 +3,12 @@ import QRCode from "qrcode";
 import { useParams } from "react-router-dom";
 import { api, ErrorApi, useEventos } from "../api";
 import { aCentavos, pesos } from "../dinero";
+import { crearOperacion } from "../operacion";
 import { aplicarMarca, clasesDe, completar, type Marca } from "../tema";
 import { Celebracion, FondoMarca } from "../ui/marca";
 import { ESTADO_RONDA, type Categoria, type Item, type PagoResumen, type Platillo, type Sesion } from "../tipos";
 import { Avatar, Hoja, Progreso, useAviso } from "../ui/comun";
+import { EntreCuantos, RepartirItem, textoDivision } from "../ui/Reparto";
 import "./cliente.css";
 
 type InfoMesa = {
@@ -79,6 +81,7 @@ export default function Mesa() {
 
   return (
     <Pantalla marca={info.marca}>
+      <Propuestas sesion={sesion} />
       {vista === "menu" && <Menu info={info} sesion={sesion} irCarrito={() => setVista("carrito")} />}
       {vista === "carrito" && <Carrito info={info} sesion={sesion} volver={() => setVista("menu")} irPagar={() => setVista("pagar")} aviso={aviso} />}
       {vista === "pagar" && <Pagar info={info} sesion={sesion} volver={() => setVista("carrito")} />}
@@ -92,6 +95,56 @@ function Pantalla({ children, marca }: { children: React.ReactNode; marca?: Marc
       {marca && <FondoMarca marca={marca} />}
       {children}
     </main>
+  );
+}
+
+/* ---------------- Propuestas de reparto ---------------- */
+
+function Propuestas({ sesion }: { sesion: Sesion }) {
+  const aviso = useAviso();
+  const [enviando, setEnviando] = useState(false);
+  const yo = sesion.yo ?? "";
+  const items = new Map(sesion.rondas.flatMap((r) => r.items).map((i) => [i.id, i]));
+  const alias = (id: string) => sesion.comensales.find((c) => c.id === id)?.alias ?? "Alguien";
+  const visibles = sesion.propuestas.filter((p) => p.propuesta_por === yo || p.por_aceptar.includes(yo));
+  if (visibles.length === 0) return null;
+
+  const responder = async (id: string, accion: "aceptar" | "rechazar", ok: string) => {
+    setEnviando(true);
+    try {
+      await api(`/api/sesiones/${sesion.id}/propuestas/${id}/${accion}`, { method: "POST" });
+      aviso(ok);
+    } catch (e) {
+      aviso(e instanceof Error ? e.message : "No se pudo", true);
+    } finally {
+      setEnviando(false);
+    }
+  };
+
+  return (
+    <section className="pila propuestas" aria-label="Repartos por aceptar" aria-live="polite" style={{ ["--gap" as string]: "10px" }}>
+      {visibles.map((p) => {
+        const item = items.get(p.item_id);
+        const hoy = item?.porciones.find((x) => x.comensal_id === yo)?.monto_centavos ?? 0;
+        return p.propuesta_por === yo ? (
+          <div key={p.id} className="tarjeta-suave fila">
+            <span className="pequeno">Falta que {p.por_aceptar.map(alias).join(" y ")} acepte tu reparto de {item?.nombre}.</span>
+            <button className="btn btn-contorno btn-chico" disabled={enviando} onClick={() => responder(p.id, "rechazar", "Retiraste tu propuesta")}>Retirar</button>
+          </div>
+        ) : (
+          <div key={p.id} className="tarjeta pila" style={{ ["--gap" as string]: "10px" }}>
+            <span>
+              <b>{alias(p.propuesta_por)}</b> propone que pagues <b className="mono">{pesos(p.montos[yo] ?? 0)}</b> de {item?.nombre}
+              {hoy > 0 && <span className="suave"> (hoy te tocan {pesos(hoy)})</span>}.
+            </span>
+            <span className="fila" style={{ justifyContent: "flex-start", gap: 8 }}>
+              <button className="btn btn-oscuro btn-chico" disabled={enviando} onClick={() => responder(p.id, "aceptar", "Aceptaste el reparto")}>Aceptar</button>
+              <button className="btn btn-contorno btn-chico" disabled={enviando} onClick={() => responder(p.id, "rechazar", "No aceptaste el reparto")}>No aceptar</button>
+            </span>
+          </div>
+        );
+      })}
+    </section>
   );
 }
 
@@ -251,8 +304,10 @@ function AgregarPlatillo({ platillo, sesion, cerrar }: { platillo: Platillo | nu
   const [notas, setNotas] = useState("");
   const [con, setCon] = useState<string[]>([]);
   const [enviando, setEnviando] = useState(false);
+  const operacion = useRef(crearOperacion());
   const aviso = useAviso();
   useEffect(() => {
+    operacion.current.terminar();
     setCantidad(1);
     setNotas("");
     setCon(sesion.yo ? [sesion.yo] : []);
@@ -265,7 +320,9 @@ function AgregarPlatillo({ platillo, sesion, cerrar }: { platillo: Platillo | nu
     setEnviando(true);
     try {
       const participantes = compartido || con[0] !== sesion.yo ? con.map((id) => ({ comensal_id: id, partes: 1 })) : undefined;
-      await api(`/api/sesiones/${sesion.id}/items`, { method: "POST", json: { platillo_id: platillo.id, cantidad, notas, participantes } });
+      const alta = { platillo_id: platillo.id, cantidad, notas, participantes };
+      await api(`/api/sesiones/${sesion.id}/items`, { method: "POST", json: { ...alta, cliente_item_id: operacion.current.idPara(alta) } });
+      operacion.current.terminar();
       aviso(`${platillo.nombre} va al carrito de la mesa`);
       cerrar();
     } catch (e) {
@@ -324,6 +381,7 @@ function quienes(item: Item, sesion: Sesion) {
 
 function Carrito({ info, sesion, volver, irPagar, aviso }: { info: InfoMesa; sesion: Sesion; volver: () => void; irPagar: () => void; aviso: (t: string, e?: boolean) => void }) {
   const [enviando, setEnviando] = useState(false);
+  const [repartiendo, setRepartiendo] = useState<Item | null>(null);
   const total = sesion.carrito.reduce((a, i) => a + i.importe_centavos, 0);
   const rondas = [...sesion.rondas].reverse();
 
@@ -416,7 +474,12 @@ function Carrito({ info, sesion, volver, irPagar, aviso }: { info: InfoMesa; ses
                   <span>
                     {i.cantidad}× {i.nombre} <span className="suave">· {quienes(i, sesion)}</span>
                   </span>
-                  <span className="mono">{pesos(i.importe_centavos)}</span>
+                  <span className="fila" style={{ gap: 8 }}>
+                    <span className="mono">{pesos(i.importe_centavos)}</span>
+                    {!i.cancelado && sesion.comensales.length > 1 && (
+                      <button className="btn btn-contorno btn-chico" onClick={() => setRepartiendo(i)} aria-label={`Repartir ${i.nombre}`}>Repartir</button>
+                    )}
+                  </span>
                 </div>
               ))}
             </div>
@@ -428,6 +491,24 @@ function Carrito({ info, sesion, volver, irPagar, aviso }: { info: InfoMesa; ses
             </button>
           </div>
         </section>
+      )}
+      {repartiendo && (
+        <RepartirItem
+          item={repartiendo}
+          sesion={sesion}
+          nota="Si a alguien le tocaría pagar más, primero se le pregunta."
+          cerrar={() => setRepartiendo(null)}
+          guardar={async (participantes) => {
+            try {
+              const r = await api<Sesion>(`/api/sesiones/${sesion.id}/items/${repartiendo.id}/participantes`, { method: "PUT", json: participantes });
+              aviso(r.propuestas.some((p) => p.item_id === repartiendo.id) ? "Propuesta enviada; falta que la acepten" : "Reparto guardado");
+              return true;
+            } catch (e) {
+              aviso(e instanceof Error ? e.message : "No se pudo repartir", true);
+              return false;
+            }
+          }}
+        />
       )}
     </>
   );
@@ -457,7 +538,8 @@ function Pagar({ info, sesion, volver }: { info: InfoMesa; sesion: Sesion; volve
   const aviso = useAviso();
   const { mio, total } = disponibles(sesion);
   const deben = Object.values(sesion.cuenta.por_comensal).filter((c) => c.pendiente_centavos > 0).length || 1;
-  const [opcion, setOpcion] = useState<Opcion>(mio > 0 ? "mis_platillos" : "dividir");
+  const { division } = sesion;
+  const [opcion, setOpcion] = useState<Opcion>(division ? "dividir" : mio > 0 ? "mis_platillos" : "dividir");
   const [personas, setPersonas] = useState(deben);
   const [otra, setOtra] = useState("");
   const [propina, setPropina] = useState<number>(info.marca.propinas.includes(10) ? 10 : info.marca.propinas[0] ?? 0);
@@ -474,7 +556,7 @@ function Pagar({ info, sesion, volver }: { info: InfoMesa; sesion: Sesion; volve
 
   const montos: Record<Opcion, number> = {
     mis_platillos: mio,
-    dividir: Math.ceil(total / Math.max(1, personas)),
+    dividir: division ? division.cuota_centavos : Math.ceil(total / Math.max(1, personas)),
     toda_la_cuenta: total,
     otra_cantidad: Math.min(aCentavos(otra) ?? 0, total),
   };
@@ -501,6 +583,16 @@ function Pagar({ info, sesion, volver }: { info: InfoMesa; sesion: Sesion; volve
       aviso(e instanceof Error ? e.message : "No se pudo generar el cobro", true);
     } finally {
       setEnviando(false);
+    }
+  };
+
+  const acordar = async (n: number) => {
+    try {
+      await api(`/api/sesiones/${sesion.id}/division`, { method: "POST", json: { personas: n } });
+      return true;
+    } catch (e) {
+      aviso(e instanceof Error ? e.message : "No se pudo cambiar", true);
+      return false;
     }
   };
 
@@ -548,7 +640,7 @@ function Pagar({ info, sesion, volver }: { info: InfoMesa; sesion: Sesion; volve
 
   const opciones: { id: Opcion; titulo: string; detalle: string }[] = [
     { id: "mis_platillos", titulo: "Mis platillos", detalle: "Lo que pediste más tu parte de lo compartido" },
-    { id: "dividir", titulo: "Dividir entre todos", detalle: `Lo que falta entre ${personas} ${personas === 1 ? "persona" : "personas"}` },
+    { id: "dividir", titulo: "Dividir entre todos", detalle: division ? textoDivision(division) : `Lo que falta entre ${personas} ${personas === 1 ? "persona" : "personas"}` },
     { id: "toda_la_cuenta", titulo: "Toda la cuenta", detalle: "Pagas lo que falta de la mesa" },
     { id: "otra_cantidad", titulo: "Otra cantidad", detalle: "Tú eliges cuánto" },
   ];
@@ -569,10 +661,8 @@ function Pagar({ info, sesion, volver }: { info: InfoMesa; sesion: Sesion; volve
               <b>{o.titulo}</b>
               <span className="pequeno suave">{o.detalle}</span>
               {o.id === "dividir" && opcion === "dividir" && (
-                <span className="contador chico" onClick={(e) => e.stopPropagation()}>
-                  <button className="btn btn-contorno btn-redondo" onClick={() => setPersonas((p) => Math.max(1, p - 1))} aria-label="Menos personas">−</button>
-                  <span className="mono">{personas}</span>
-                  <button className="btn btn-contorno btn-redondo" onClick={() => setPersonas((p) => Math.min(30, p + 1))} aria-label="Más personas">+</button>
+                <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                  <EntreCuantos division={division} personas={personas} setPersonas={setPersonas} acordar={acordar} />
                 </span>
               )}
               {o.id === "otra_cantidad" && opcion === "otra_cantidad" && (

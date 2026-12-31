@@ -3,10 +3,11 @@ import { api, useEventos } from "../api";
 import { aCentavos, pesos } from "../dinero";
 import { imprimirTicket } from "../impresion/impresora";
 import { cuenta } from "../impresion/tickets";
-import { ESTADO_RONDA, type PagoResumen, type Sesion } from "../tipos";
+import { crearOperacion } from "../operacion";
+import { ESTADO_RONDA, type Item, type PagoResumen, type Sesion } from "../tipos";
 import { Avatar, Progreso, useAviso } from "../ui/comun";
+import { EntreCuantos, RepartirItem, textoDivision } from "../ui/Reparto";
 import { useNegocio } from "./contexto";
-import { crearOperacion } from "./operacion";
 
 type MesaPiso = { id: string; numero: string; estado: "libre" | "por_autorizar" | "abierta" | "cuenta_pedida"; sesion: Sesion | null };
 
@@ -132,6 +133,7 @@ function Detalle({ mesa, cerrar, alCerrarMesa, recargar, palabraMesa, aviso }: {
   const { config } = useNegocio();
   const s = mesa.sesion;
   const [sinTel, setSinTel] = useState("");
+  const [repartiendo, setRepartiendo] = useState<Item | null>(null);
 
   const accion = async (ruta: string, cuerpo?: unknown, ok?: string) => {
     try {
@@ -255,6 +257,9 @@ function Detalle({ mesa, cerrar, alCerrarMesa, recargar, palabraMesa, aviso }: {
                     <span>{i.cantidad}× {i.nombre}</span>
                     <span className="fila" style={{ gap: 8 }}>
                       <span className="mono">{pesos(i.importe_centavos)}</span>
+                      {!i.cancelado && s.comensales.length > 1 && (
+                        <button className="btn btn-fantasma btn-chico" onClick={() => setRepartiendo(i)}>Repartir</button>
+                      )}
                       {!i.cancelado && (
                         <button
                           className="btn btn-fantasma btn-chico enlace-peligro"
@@ -282,6 +287,25 @@ function Detalle({ mesa, cerrar, alCerrarMesa, recargar, palabraMesa, aviso }: {
             <button className="btn btn-contorno" onClick={imprimirCuenta} disabled={s.rondas.length === 0}>Imprimir cuenta</button>
             <button className="btn btn-oscuro" onClick={cerrarMesa}>Cerrar mesa</button>
           </div>
+          {repartiendo && (
+            <RepartirItem
+              item={repartiendo}
+              sesion={s}
+              nota="Se aplica de inmediato."
+              cerrar={() => setRepartiendo(null)}
+              guardar={async (participantes) => {
+                try {
+                  await api(`/api/mesero/sesiones/${s.id}/items/${repartiendo.id}/participantes`, { method: "PUT", json: participantes });
+                  aviso("Reparto guardado");
+                  await recargar();
+                  return true;
+                } catch (e) {
+                  aviso(e instanceof Error ? e.message : "No se pudo repartir", true);
+                  return false;
+                }
+              }}
+            />
+          )}
         </div>
       )}
     </aside>
@@ -350,6 +374,17 @@ function Cobrar({ sesion, recargar, aviso }: { sesion: Sesion; recargar: () => P
   const operacion = useRef(crearOperacion());
   const saldo = sesion.cuenta.saldo_a_favor?.[pagador] ?? 0;
 
+  const acordar = async (n: number) => {
+    try {
+      await api(`/api/mesero/sesiones/${sesion.id}/division`, { method: "POST", json: { personas: n } });
+      await recargar();
+      return true;
+    } catch (e) {
+      aviso(e instanceof Error ? e.message : "No se pudo cambiar", true);
+      return false;
+    }
+  };
+
   const cobrar = async () => {
     setEnviando(true);
     try {
@@ -404,11 +439,15 @@ function Cobrar({ sesion, recargar, aviso }: { sesion: Sesion; recargar: () => P
         {opciones.map(([id, t]) => <button key={id} className="chip" aria-pressed={opcion === id} onClick={() => setOpcion(id)}>{t}</button>)}
       </div>
       {opcion === "dividir" && (
-        <span className="contador chico">
-          <button className="btn btn-contorno btn-redondo" onClick={() => setPersonas((p) => Math.max(1, p - 1))} aria-label="Menos personas">−</button>
-          <span className="mono">{personas} personas</span>
-          <button className="btn btn-contorno btn-redondo" onClick={() => setPersonas((p) => Math.min(30, p + 1))} aria-label="Más personas">+</button>
-        </span>
+        <div className="tarjeta-suave pila" style={{ ["--gap" as string]: "6px" }}>
+          {sesion.division && (
+            <span className="fila">
+              <span className="pequeno">{textoDivision(sesion.division)}</span>
+              <b className="mono">{pesos(sesion.division.cuota_centavos)}</b>
+            </span>
+          )}
+          <EntreCuantos division={sesion.division} personas={personas} setPersonas={setPersonas} acordar={acordar} />
+        </div>
       )}
       {opcion === "otra_cantidad" && <input className="entrada mono" inputMode="decimal" placeholder="$0.00" value={otra} onChange={(e) => setOtra(e.target.value)} />}
       <div className="chips">
