@@ -1,0 +1,46 @@
+# Todo en tu computadora, sin cuenta de pey:   docker compose up --build
+# Las contraseñas de aquí son de ejemplo. Por eso los puertos solo se abren en 127.0.0.1.
+name: cuentas-claras
+
+services:
+  base:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: cuentas
+      POSTGRES_PASSWORD: solo-local
+    volumes:
+      - datos:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -q -h 127.0.0.1 -U postgres -d cuentas"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  app:
+    build: .
+    depends_on:
+      base:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${PUERTO:-8000}:8000"
+    environment:
+      DATABASE_URL: postgresql://postgres:solo-local@base:5432/cuentas
+      SECRET_KEY: solo-para-tu-computadora-no-la-uses-en-un-servidor
+      PEY_MODO: simulado
+      COOKIES_SEGURAS: "0"
+      REGISTROS: texto
+      DEMO: "1"
+      DEMO_RESTAURANTE: "1"
+      DEMO_QR: "1"
+      DEMO_CLAVE_DUENO: demo-local
+      DEMO_CLAVE_MESERO: demo-local
+      DEMO_CLAVE_COCINA: demo-local
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/salud/listo', timeout=4)"]
+      interval: 3s
+      timeout: 5s
+      start_period: 40s
+      retries: 20
+
+volumes:
+  datos:

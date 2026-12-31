@@ -165,7 +165,6 @@ class Impresion(BaseModel):
     ancho_mm: Literal[58, 80] = 80
     comanda_automatica: bool = True
     copias_comanda: int = Field(default=1, ge=1, le=3)
-    imprimir_cuenta_al_pedirla: bool = False
     encabezado: str = Field(default="", max_length=200)
     pie: str = Field(default="Gracias por su visita", max_length=200)
     rfc: str = Field(default="", max_length=13)

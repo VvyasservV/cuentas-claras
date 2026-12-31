@@ -23,6 +23,7 @@ from app.servicios.cobros import FabricaPey, _cerrar, marcar_llave
 from app.servicios.consumo import MARGEN_CREANDO
 from app.servicios.pagos import ErrorPago
 from app.servicios.pey import RespuestaDesconocida, es_llave, es_pasajero
+from app.servicios.vigilancia import Pulso
 from app.servicios.transacciones import ERRORES_PEY, SISTEMA, aplicar_pagadas, aplicar_transaccion, avisar, monto, pagadas_del_cobro
 
 log = logging.getLogger("cuentas.conciliacion")
@@ -231,12 +232,13 @@ async def barrer(fabrica: async_sessionmaker[AsyncSession], pey_de: FabricaPey) 
     return cuenta
 
 
-async def ciclo_barrido(fabrica_fn, pey_de: FabricaPey, cada_s: int) -> None:
+async def ciclo_barrido(fabrica_fn, pey_de: FabricaPey, cada_s: int, pulso: Pulso) -> None:
     """Tarea de fondo del servidor. Un error en una vuelta no detiene las siguientes."""
     while True:
         await asyncio.sleep(cada_s)
         try:
             resultado = await barrer(fabrica_fn(), pey_de)
+            pulso.dio_vuelta()
             if any(resultado.values()):
                 log.info("barrido: %s", resultado)
         except Exception:  # noqa: BLE001 - se registra y se reintenta en la siguiente vuelta

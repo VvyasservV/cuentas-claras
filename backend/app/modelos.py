@@ -61,7 +61,6 @@ def _en(col: str, valores: tuple[str, ...]) -> str:
 class Restaurante(Base):
     __tablename__ = "restaurante"
     __table_args__ = (
-        CheckConstraint(_en("modo_cocina", ("al_enviar", "al_pagar")), name="ck_restaurante_modo_cocina"),
         CheckConstraint(_en("apertura_sesion", APERTURAS), name="ck_restaurante_apertura"),
         CheckConstraint("vigencia_qr_s BETWEEN 360 AND 3600", name="ck_restaurante_vigencia_qr"),
     )
@@ -74,7 +73,6 @@ class Restaurante(Base):
     pey_webhook_secret_cifrado: Mapped[str | None] = mapped_column(Text)
     # Desde cuándo pey rechaza la llave (o ya no se puede descifrar); vacío = sin problema conocido.
     pey_llave_rechazada_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    modo_cocina: Mapped[str] = mapped_column(String(20), default="al_enviar")
     # Un restaurante nuevo empieza cerrado: el mesero autoriza cada mesa y el código evita que se una
     # cualquiera con una foto del QR. El dueño lo cambia en Panel → Acceso.
     apertura_sesion: Mapped[str] = mapped_column(String(20), default="cliente_autorizado")

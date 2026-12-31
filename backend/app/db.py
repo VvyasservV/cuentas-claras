@@ -23,7 +23,7 @@ def iniciar(url: str, esquema: str = "") -> None:
     ajustes = {"idle_in_transaction_session_timeout": "60000"}
     if esquema:  # la app vive en su propio esquema (p. ej. si comparte instancia de Postgres)
         ajustes["search_path"] = esquema
-    _engine = create_async_engine(url, pool_pre_ping=True, connect_args={"server_settings": ajustes})
+    _engine = create_async_engine(url, pool_pre_ping=True, hide_parameters=True, connect_args={"server_settings": ajustes})
     _fabrica = async_sessionmaker(_engine, expire_on_commit=False)
 
 

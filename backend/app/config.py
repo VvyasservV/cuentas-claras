@@ -37,7 +37,8 @@ class Config:
     # "avisos": Postgres despierta a las pantallas (LISTEN/NOTIFY). "sondeo": preguntan cada segundo;
     # hace falta si la conexión pasa por un pooler que no conserva la sesión, como pgbouncer.
     tiempo_real: str = field(default_factory=lambda: os.environ.get("TIEMPO_REAL", "avisos"))
-    cobro_expiracion_s: int = field(default_factory=lambda: int(os.environ.get("COBRO_EXPIRACION_S", "600")))
+    # "json": una línea por suceso, para un servidor. "texto": para leerlo en la terminal.
+    registros: str = field(default_factory=lambda: os.environ.get("REGISTROS", "texto"))
 
     def validar(self) -> None:
         if not self.database_url:
@@ -46,6 +47,8 @@ class Config:
             raise RuntimeError("SECRET_KEY debe tener al menos 32 caracteres")
         if self.db_schema and not self.db_schema.replace("_", "").isalnum():
             raise RuntimeError("DB_SCHEMA solo admite letras, números y _")
+        if self.registros not in ("json", "texto"):
+            raise RuntimeError("REGISTROS debe ser json o texto")
         if self.pey_modo not in ("live", "simulado"):
             raise RuntimeError("PEY_MODO debe ser live o simulado")
         if self.pey_modo == "live" and not self.fernet_key:

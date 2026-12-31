@@ -3,7 +3,7 @@
 Uso: DEMO=1 DATABASE_URL=... python semilla.py   (sin DEMO=1 no crea nada)
 Las contraseñas salen de DEMO_CLAVE_DUENO / DEMO_CLAVE_MESERO / DEMO_CLAVE_COCINA. Si faltan y se
 corre en una terminal, se generan al azar y se imprimen una sola vez; en un servidor no se crea la
-demo, para que no queden en el registro. Nunca se guardan en el repo.
+demo, para que no queden en el registro. compose.yaml trae unas fijas que solo sirven en local.
 """
 
 from __future__ import annotations
@@ -64,8 +64,9 @@ async def sembrar(s: AsyncSession, interactivo: bool | None = None) -> None:
     for rol in ROLES:
         claves[rol] = os.environ.get(f"DEMO_CLAVE_{rol.upper()}") or secrets.token_urlsafe(9)
         s.add(UsuarioStaff(restaurante_id=r.id, email=f"{rol}@demo.local", nombre=rol.capitalize(), password_hash=hash_password(claves[rol]), rol=rol))
+    qr_fijo = os.environ.get("DEMO_QR") == "1"  # solo en la computadora de uno: el QR es lo que abre la mesa
     for n in range(1, 7):
-        s.add(Mesa(restaurante_id=r.id, numero=str(n), qr_token=secrets.token_urlsafe(16)))
+        s.add(Mesa(restaurante_id=r.id, numero=str(n), qr_token=f"demo-{n}" if qr_fijo else secrets.token_urlsafe(16)))
     for orden, (nombre, platillos) in enumerate(MENU.items()):
         c = Categoria(restaurante_id=r.id, nombre=nombre, orden=orden)
         s.add(c)

@@ -335,7 +335,7 @@ async def saldo_a_favor(db: AsyncSession, sesion_id: uuid.UUID, comensal_id: uui
 
 
 async def revisar_invariantes(db: AsyncSession, sesion_id: uuid.UUID) -> list[str]:
-    """Lo que nunca debe pasar. Lo usan las pruebas al final de cada caso (y lo usará el barrido)."""
+    """Lo que nunca debe pasar. Lo usan las pruebas al final de cada caso y la vigilancia una vez al día."""
     errores: list[str] = []
     filas = list(
         await db.execute(

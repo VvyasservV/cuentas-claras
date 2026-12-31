@@ -1,7 +1,7 @@
 import { expect, request, type Page } from "@playwright/test";
 
 const { baseURL } = { baseURL: process.env.E2E_URL ?? "http://127.0.0.1:8000" };
-export const DUENO = { email: "dueno@demo.local", password: process.env.DEMO_CLAVE_DUENO ?? "" };
+export const DUENO = { email: "dueno@demo.local", password: process.env.DEMO_CLAVE_DUENO ?? "demo-local" };
 
 /** Sesión del dueño por la API. Se entra una vez por archivo: la entrada tiene límite de intentos. */
 export async function comoDueno() {

@@ -416,7 +416,7 @@ function VistaCelular({ marca, nombre, muestras, festejo }: { marca: Marca; nomb
     <div className="vista-previa">
       <span className="mayus suave">Así lo ven tus clientes</span>
       <div className="celular" style={vars as React.CSSProperties}>
-        <div key={llave} className={`celular-pantalla marca-raiz ${clasesDe(marca)}`}>
+        <div key={llave} tabIndex={0} role="region" aria-label="Vista previa del menú" className={`celular-pantalla marca-raiz ${clasesDe(marca)}`}>
           <FondoMarca marca={marca} contenido />
           {marca.portada_url && <div className="portada" style={{ backgroundImage: `url("${marca.portada_url}")`, margin: "-34px -18px 0", height: 150, flex: "none" }} />}
           <div className="fila pequeno" style={{ color: "var(--tinta-suave)", fontWeight: 600 }}>

@@ -45,7 +45,6 @@ async def ver_config(staff: UsuarioStaff = Depends(staff_actual), db: AsyncSessi
         "marca": marcas.marca_de(r.marca).publica(),
         "impresion": marcas.impresion_de(r.impresion).model_dump() | {"columnas": marcas.impresion_de(r.impresion).columnas},
         "ajustes": {
-            "modo_cocina": r.modo_cocina,
             "apertura_sesion": r.apertura_sesion,
             "comensal_puede_enviar": r.comensal_puede_enviar,
             "pide_codigo_sesion": r.pide_codigo_sesion,

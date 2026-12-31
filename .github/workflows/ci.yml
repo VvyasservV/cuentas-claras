@@ -53,6 +53,26 @@ jobs:
           uv run --frozen alembic check
           uv run --frozen alembic downgrade base
           uv run --frozen alembic upgrade head
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: anterior
+          persist-credentials: false
+      - name: Una base de la versión publicada, con datos, pasa a esta
+        env:
+          DB_SCHEMA: version_publicada
+          SECRET_KEY: solo-para-esta-prueba-0123456789abcdef
+          PEY_MODO: simulado
+          DEMO: "1"
+          DEMO_RESTAURANTE: "1"
+          DEMO_CLAVE_DUENO: prueba-dueno
+          DEMO_CLAVE_MESERO: prueba-mesero
+          DEMO_CLAVE_COCINA: prueba-cocina
+        run: |
+          python="$PWD/.venv/bin/python"
+          (cd ../anterior/backend && "$python" -m alembic upgrade head && "$python" semilla.py)
+          uv run --frozen alembic upgrade head
+          uv run --frozen alembic check
       - run: uv run --frozen coverage run -m pytest -q
       - run: uv run --frozen coverage report --fail-under=85
       - run: |
@@ -89,22 +109,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: docker build -t cuentas-claras:ci .
-      - name: Arranca con Postgres y responde
+      - name: Arranca con un comando y queda listo
         run: |
-          CLAVE="$(openssl rand -hex 16)"
-          echo "::add-mask::$CLAVE"
-          echo "DEMO_CLAVE_DUENO=$CLAVE" >> "$GITHUB_ENV"
-          docker network create cuentas
-          docker run -d --name base --network cuentas -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=cuentas postgres:16-alpine
-          timeout 60 sh -c 'until docker exec base pg_isready -q -h 127.0.0.1 -U postgres; do sleep 1; done'
-          docker run -d --name app --network cuentas -p 8000:8000 \
-            -e DATABASE_URL=postgresql://postgres@base:5432/cuentas -e SECRET_KEY="$(openssl rand -hex 32)" -e PEY_MODO=simulado \
-            -e COOKIES_SEGURAS=0 -e DEMO=1 -e DEMO_CLAVE_DUENO="$CLAVE" -e DEMO_CLAVE_MESERO="$CLAVE" -e DEMO_CLAVE_COCINA="$CLAVE" \
-            cuentas-claras:ci
-          timeout 60 sh -c 'until curl -fsS http://localhost:8000/api/salud; do sleep 1; done' && curl -fsS http://localhost:8000/ | grep -q '<div id="root">' && exit 0
-          docker logs app
-          exit 1
+          docker compose up --build -d --wait || { docker compose logs; exit 1; }
+          curl -fsS http://localhost:8000/api/salud/listo
+          curl -fsS http://localhost:8000/mesa/demo-1 | grep -q '<div id="root">'
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
@@ -116,3 +125,6 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium
           npm run e2e -- --workers=2
+      - name: Registros del servidor
+        if: failure()
+        run: docker compose logs app

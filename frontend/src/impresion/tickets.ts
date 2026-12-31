@@ -6,7 +6,6 @@ export type Impresion = {
   columnas: number;
   comanda_automatica: boolean;
   copias_comanda: number;
-  imprimir_cuenta_al_pedirla: boolean;
   encabezado: string;
   pie: string;
   rfc: string;

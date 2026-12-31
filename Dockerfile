@@ -24,5 +24,7 @@ USER cuentas
 EXPOSE 8000
 # De quién se acepta X-Forwarded-For: solo de la red interna del proveedor, no de cualquiera.
 ENV FORWARDED_ALLOW_IPS=127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
-# Migraciones antes de arrancar. La semilla solo crea datos con DEMO=1.
-CMD ["sh", "-c", "alembic upgrade head && python semilla.py && exec uvicorn --factory app.main:crear_app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --timeout-graceful-shutdown 5"]
+ENV REGISTROS=json
+HEALTHCHECK --interval=15s --timeout=5s --start-period=40s --retries=3 \
+    CMD ["python", "-c", "import os, urllib.request as u; u.urlopen(f\"http://127.0.0.1:{os.environ.get('PORT', 8000)}/api/salud\", timeout=4)"]
+CMD ["sh", "arrancar.sh"]

@@ -10,10 +10,10 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import text
 
-from app import config as cfg_mod, db
+from app import config as cfg_mod, db, registros
 from app.cabeceras import Cabeceras
 from app.rutas import auth, cliente, cocina, desarrollo, imagenes, mesero, panel, personal, webhooks
-from app.servicios import conciliacion, tiempo_real
+from app.servicios import conciliacion, tiempo_real, vigilancia
 from app.servicios.cobros import fabrica_pey
 from app.servicios.sesiones import ErrorSesion
 
@@ -24,10 +24,11 @@ def crear_app(config: cfg_mod.Config | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def vida(app: FastAPI):
+        registros.iniciar(config.registros)
         db.iniciar(config.database_url, config.db_schema)
-        fondo = [asyncio.create_task(tiempo_real.ciclo_limpieza(db.fabrica))]
+        fondo = [asyncio.create_task(tiempo_real.ciclo_limpieza(db.fabrica)), asyncio.create_task(vigilancia.ciclo(db.fabrica))]
         if config.barrido_s > 0:
-            fondo.append(asyncio.create_task(conciliacion.ciclo_barrido(db.fabrica, app.state.pey_de, config.barrido_s)))
+            fondo.append(asyncio.create_task(conciliacion.ciclo_barrido(db.fabrica, app.state.pey_de, config.barrido_s, app.state.pulso)))
         if config.tiempo_real != "sondeo":
             fondo.append(asyncio.create_task(tiempo_real.escuchar_avisos(db.conexion_avisos)))
         yield
@@ -40,7 +41,9 @@ def crear_app(config: cfg_mod.Config | None = None) -> FastAPI:
     docs = {} if not config.cookies_seguras else {"docs_url": None, "redoc_url": None, "openapi_url": None}
     app = FastAPI(title="Cuentas Claras", lifespan=vida, **docs)
     app.add_middleware(Cabeceras, https=config.cookies_seguras)
+    app.add_middleware(registros.Peticiones)  # el último en agregarse es el de afuera
     app.state.config = config
+    app.state.pulso = vigilancia.Pulso(config.barrido_s)
     app.state.pey_de = fabrica_pey(config)  # las pruebas lo cambian por un pey falso
 
     @app.exception_handler(ErrorSesion)
@@ -49,9 +52,16 @@ def crear_app(config: cfg_mod.Config | None = None) -> FastAPI:
 
     @app.get("/api/salud")
     async def salud():
+        """¿El servidor está vivo? Lo usa la plataforma para reiniciarlo."""
         async with db.fabrica()() as s:
             await s.execute(text("select 1"))
         return {"ok": True}
+
+    @app.get("/api/salud/listo")
+    async def salud_listo(request: Request):
+        """¿Está haciendo su trabajo? Para una alerta: reiniciar no siempre lo arregla."""
+        estado = await vigilancia.listo(db.fabrica(), request.app.state.pulso)
+        return JSONResponse(estado, status_code=200 if estado["listo"] else 503)
 
     app.include_router(auth.router)
     app.include_router(cliente.router)
