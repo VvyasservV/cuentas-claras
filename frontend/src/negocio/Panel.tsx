@@ -430,7 +430,7 @@ function EditorMesas() {
             <span className="mayus" style={{ color: "var(--tinta-suave)" }}>{config.restaurante.nombre}</span>
             <span className="display" style={{ fontSize: 40, color: "var(--tinta)" }}>{palabra} {m.numero}</span>
             {qrs[m.id] && <img src={qrs[m.id]} alt={`QR de ${palabra} ${m.numero}`} />}
-            <figcaption className="pequeno" style={{ color: "var(--tinta)" }}>Escanea, pidan juntos y paga tu parte con CoDi</figcaption>
+            <figcaption className="pequeno" style={{ color: "var(--tinta)" }}>Escanea, pidan juntos y paga tu parte</figcaption>
             <button
               className="btn btn-fantasma btn-chico no-imprimir"
               onClick={() =>

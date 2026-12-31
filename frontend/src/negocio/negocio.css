@@ -177,6 +177,7 @@ input[role="switch"]:checked::after { transform: translateX(18px); }
 }
 .aviso-reabrir, .mesas-pagadas { margin-bottom: 14px; }
 .mesas-pagadas .btn { flex-shrink: 0; }
+.quieren-pagar { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); align-items: start; gap: 10px; }
 .enlace-peligro { color: var(--peligro, #B42318); padding: 2px 6px; }
 .cobro-mesero { border-top: 1px solid var(--linea, #e6e1d8); padding-top: 14px; }
 

@@ -4,7 +4,7 @@ import { pesos } from "../dinero";
 import { crearOperacion } from "../operacion";
 import { aplicarMarca, clasesDe, completar, type Marca } from "../tema";
 import { FondoMarca } from "../ui/marca";
-import { ESTADO_RONDA, type Categoria, type Item, type Platillo, type Sesion } from "../tipos";
+import { ESTADO_RONDA, type Categoria, type Formas, type Item, type Platillo, type Sesion } from "../tipos";
 import { Avatar, Hoja, Progreso, SinConexion, useAviso } from "../ui/comun";
 import { RepartirItem } from "../ui/Reparto";
 import { PropuestaDivision } from "./Division";
@@ -20,7 +20,7 @@ export type InfoMesa = {
   movida: boolean;
   cobro_a_banco: boolean;
   mesa_autonoma: boolean;
-  simulado: boolean;
+  formas: Formas;
   sesion: Sesion | null;
   sesion_activa: boolean;
   puede_abrir: boolean;
@@ -103,7 +103,7 @@ export default function Mesa() {
       )}
       {vista === "menu" && <Menu info={info} sesion={sesion} irCarrito={() => ir("carrito")} />}
       {vista === "carrito" && <Carrito info={info} sesion={sesion} volver={() => ir("menu")} irPagar={() => ir("pagar")} aviso={aviso} />}
-      {vista === "pagar" && <Pagar info={info} sesion={sesion} acepto={acepto ?? sesion.division?.respuestas?.[sesion.yo ?? ""]} irMenu={() => ir("menu")} irCuenta={() => ir("carrito")} />}
+      {vista === "pagar" && <Pagar info={info} sesion={sesion} acepto={acepto ?? sesion.division?.respuestas?.[sesion.yo ?? ""]} alCambiar={(nueva) => setSesion((s) => (s && nueva.version < s.version ? s : nueva))} irMenu={() => ir("menu")} irCuenta={() => ir("carrito")} />}
     </Pantalla>
   );
 }
@@ -198,7 +198,7 @@ function Unirse({ info, qr, alUnirse }: { info: InfoMesa; qr: string; alUnirse: 
       <div className="pila" style={{ ["--gap" as string]: "6px" }}>
         <span className="mesa-numero">{marca.textos.palabra_mesa} {info.mesa.numero}</span>
         <h1 className="display titulo-xl">{marca.textos.saludo}</h1>
-        <p className="suave">Pidan juntos desde sus celulares y cada quien paga lo suyo con CoDi.</p>
+        <p className="suave">Pidan juntos desde sus celulares y cada quien paga lo suyo.</p>
       </div>
       {bloqueada ? (
         <div className="tarjeta-suave">Pídele a tu mesero que abra la {marca.textos.palabra_mesa.toLowerCase()} para empezar.</div>
@@ -413,7 +413,7 @@ function Carrito({ info, sesion, volver, irPagar, aviso }: { info: InfoMesa; ses
   const [repartiendo, setRepartiendo] = useState<Item | null>(null);
   const total = sesion.carrito.reduce((a, i) => a + i.importe_centavos, 0);
   const rondas = [...sesion.rondas].reverse();
-  const misPagos = sesion.pagos.filter((p) => p.pagador_id === sesion.yo && p.metodo === "codi" && p.estado === "pagado");
+  const misPagos = sesion.pagos.filter((p) => p.pagador_id === sesion.yo && p.estado === "pagado");
 
   const cambiar = async (item: Item, cantidad: number) => {
     try {

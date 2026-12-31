@@ -23,6 +23,15 @@ export type Division = { personas: number; tomadas: number; restantes: number; c
 /** Reparto que espera a que lo acepten quienes pagarían más. `montos` va por comensal. */
 export type Propuesta = { id: string; item_id: string; propuesta_por: string; por_aceptar: string[]; montos: Record<string, number> };
 
+/** Alguien avisó que quiere pagar en la mesa. No es un pago: falta que el personal lo confirme. */
+export type Solicitud = { id: string; comensal_id: string; forma: "efectivo" | "tarjeta" | "wallet" | "spei"; total_centavos: number };
+
+/** Con qué se puede pagar en el restaurante. */
+export type Formas = { codi: boolean; efectivo: boolean; tarjeta: boolean; wallet: boolean; spei: { clabe: string; banco: string; titular: string } | null };
+
+/** Cómo se le dice a cada método en pantallas y comprobantes. */
+export const NOMBRE_METODO: Record<string, string> = { codi: "CoDi", efectivo: "Efectivo", terminal: "Terminal", spei: "Transferencia", saldo: "Saldo a favor" };
+
 export type Sesion = {
   id: string;
   mesa: { id: string; numero: string };
@@ -42,6 +51,7 @@ export type Sesion = {
     saldo_a_favor: Record<string, number>;
   };
   pagos: { id: string; pagador_id: string | null; beneficiario_id: string | null; metodo: string; estado: string; monto_consumo_centavos: number; propina_centavos: number }[];
+  solicitudes: Solicitud[];
   division: Division | null;
   propuestas: Propuesta[];
   codigo_corto?: string;

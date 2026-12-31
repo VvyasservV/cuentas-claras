@@ -43,6 +43,15 @@ export async function pedirAlgo(page: Page) {
   await expect(page.getByRole("heading", { name: "¿Cómo quieres pagar?" })).toBeVisible();
 }
 
+/** Hace de banco: confirma el cobro CoDi que está en pantalla. La ruta solo existe con PEY_MODO=simulado. */
+export async function pagarEnElBanco(page: Page) {
+  const qr = new URL(page.url()).pathname.split("/")[2];
+  const { sesion } = await (await page.request.get(`/api/mesas/${qr}`)).json();
+  const pago = sesion.pagos.find((p: { pagador_id: string; metodo: string; estado: string }) => p.pagador_id === sesion.yo && p.metodo === "codi" && p.estado === "pendiente");
+  expect(pago, "hay un cobro esperando").toBeTruthy();
+  expect((await page.request.post(`/api/dev/pagos/${pago.id}/simular`)).ok()).toBeTruthy();
+}
+
 /** Nada se sale a los lados y la acción principal queda a la vista. */
 export async function cabe(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), page.url()).toBeLessThanOrEqual(0);

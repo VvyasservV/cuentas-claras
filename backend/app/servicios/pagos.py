@@ -21,11 +21,11 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dinero import pesos
-from app.modelos import AplicacionPago, Comensal, Item, MovimientoSaldo, Pago, Porcion, SesionMesa
+from app.modelos import AplicacionPago, Comensal, Item, MovimientoSaldo, Pago, Porcion, SesionMesa, SolicitudCobro
 from app.servicios import consumo, division, reparto
 from app.servicios.sesiones import Actor, ErrorSesion, auditar, bloquear_sesion
 
@@ -98,7 +98,7 @@ async def reservar(
     """Crea un pago con sus aplicaciones. Devuelve (pago, nuevo).
 
     CoDi nace en `creando_cobro` (aparta porciones mientras se pide el QR); efectivo,
-    terminal y saldo nacen `pagado`. La misma llave (u operación del mesero) con la misma
+    terminal, transferencia y saldo nacen `pagado`. La misma llave (u operación del mesero) con la misma
     solicitud regresa el mismo pago; con otra solicitud es 422.
     """
     sesion = await bloquear_sesion(db, sesion_id, restaurante_id)
@@ -118,10 +118,12 @@ async def reservar(
             return previo, False
     if solicitud.metodo == "codi" and not idempotency_key:
         raise ErrorPago("Un cobro CoDi necesita Idempotency-Key", 422)
-    if solicitud.metodo in ("efectivo", "terminal", "saldo") and not operacion_id:
+    if solicitud.metodo != "codi" and not operacion_id:
         raise ErrorPago("Un pago registrado por el mesero necesita operacion_id", 422)
     if solicitud.metodo == "terminal" and not referencia:
         raise ErrorPago("Escribe el folio del voucher de la terminal", 422)
+    if solicitud.metodo == "spei" and not referencia:
+        raise ErrorPago("Escribe la clave de rastreo o el folio de la transferencia", 422)
     if solicitud.metodo == "saldo" and (solicitud.propina_porcentaje or solicitud.propina_monto):
         raise ErrorPago("La propina no se paga con saldo a favor", 422)
     if sesion.estado == "cerrada":
@@ -193,6 +195,13 @@ async def reservar(
                 pago_id=pago.id,
                 staff_id=actor.id if actor.tipo == "staff" else None,
             )
+        )
+    elif solicitud.pagador_id is not None:
+        # Si había avisado que quería pagar en la mesa, este pago lo atiende (o lo reemplaza, si es CoDi).
+        await db.execute(
+            update(SolicitudCobro)
+            .where(SolicitudCobro.sesion_id == sesion.id, SolicitudCobro.comensal_id == solicitud.pagador_id, SolicitudCobro.estado == "abierta")
+            .values(estado="cobrada" if manual else "cancelada", pago_id=pago.id if manual else None, atendida_en=func.now())
         )
     await db.flush()
     auditar(db, sesion, actor, "pago.creado", despues={"pago_id": str(pago.id), "estado": pago.estado, "total": pago.total_centavos})

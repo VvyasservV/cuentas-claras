@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { cabe, celular, comoDueno, entrar, mesaAbierta, pedirAlgo } from "./apoyo";
+import { cabe, celular, comoDueno, entrar, mesaAbierta, pagarEnElBanco, pedirAlgo } from "./apoyo";
 
 let api: Awaited<ReturnType<typeof comoDueno>>;
 test.beforeAll(async () => {
@@ -22,7 +22,7 @@ test("una persona pide y paga con un solo celular, sin escanear nada", async ({ 
   await boton.click();
   await expect(page.getByRole("heading", { name: "Abre la app de tu banco" })).toBeVisible();
   await cabe(page);
-  await page.getByRole("button", { name: /Simular pago/ }).click();
+  await pagarEnElBanco(page);
   await expect(page.getByRole("heading", { name: "¡Pagado!" })).toBeVisible();
   await cabe(page);
   const [archivo] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Guardar comprobante" }).click()]);

@@ -10,7 +10,7 @@
 .titulo-seccion { font-size: 28px; margin: 6px 0 12px; }
 .tachado { text-decoration: line-through; color: var(--tinta-suave); }
 
-.barra-mesa { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; }
+.barra-mesa { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
 .barra-mesa .btn-fantasma { margin-left: -12px; }
 
 .categorias { position: sticky; top: 0; z-index: 5; margin: 0 -20px; padding: 10px 20px; background: color-mix(in oklab, var(--fondo) 92%, transparent); backdrop-filter: blur(8px); }
@@ -72,8 +72,21 @@
 .recibo dd { margin: 0; font-weight: 600; text-align: right; }
 
 .qr-codi { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 22px; }
-.qr-codi img, .qr-vacio { width: min(240px, 70vw); aspect-ratio: 1; border-radius: 12px; background: #fff; padding: 10px; }
-.qr-vacio { display: grid; place-items: center; color: var(--tinta-suave); }
+.qr-codi img, .qr-vacio { width: min(240px, 70vw); aspect-ratio: 1; border-radius: 12px; }
+.qr-codi img { background: #fff; padding: 10px; }
+
+/* Silueta de lo que está por llegar. El brillo avisa que sigue trabajando. */
+.hueso { position: relative; overflow: hidden; border-radius: 8px; background: color-mix(in oklab, var(--tinta) 9%, var(--superficie)); }
+.hueso::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--superficie) 80%, transparent), transparent); animation: brillo 1.4s ease-in-out infinite; }
+.hueso.qr-vacio { border-radius: 12px; }
+.hueso-monto { width: 130px; height: 30px; }
+.hueso-linea { width: 170px; height: 14px; }
+@keyframes brillo { to { transform: translateX(100%); } }
+@keyframes respirar { 50% { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) {
+  .hueso { animation: respirar 1.8s ease-in-out infinite !important; }
+  .hueso::after { display: none; }
+}
 .monto-grande { font-size: 30px; font-weight: 500; }
 
 .exito-pago { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; animation: aparecer 0.4s var(--ease); }

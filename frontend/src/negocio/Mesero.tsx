@@ -5,11 +5,12 @@ import { agrupar, cadaTanto } from "../eventos";
 import { imprimirTicket } from "../impresion/impresora";
 import { cuenta } from "../impresion/tickets";
 import { crearOperacion } from "../operacion";
-import { ESTADO_RONDA, type Item, type PagoResumen, type Sesion } from "../tipos";
+import { ESTADO_RONDA, NOMBRE_METODO, type Item, type PagoResumen, type Sesion } from "../tipos";
 import { Avatar, Progreso, SinConexion, useAviso } from "../ui/comun";
 import { usePreguntar } from "../ui/Preguntar";
 import { EntreCuantos, RepartirItem, textoDivision } from "../ui/Reparto";
 import { useNegocio } from "./contexto";
+import { QuierenPagar } from "./QuierenPagar";
 
 type MesaPiso = { id: string; numero: string; estado: "libre" | "por_autorizar" | "abierta" | "cuenta_pedida"; sesion: Sesion | null; minutos_sin_movimiento: number | null };
 
@@ -31,7 +32,8 @@ export default function Mesero() {
     (cola.current = cola.current.then(async () => {
       try {
         const nuevas = await api<MesaPiso[]>(`/api/mesero/mesas${ids ? `?${ids.map((i) => `mesa=${i}`).join("&")}` : ""}`);
-        setMesas((ms) => (ids ? ms.map((m) => nuevas.find((n) => n.id === m.id) ?? m) : nuevas));
+        // Una mesa creada con la pantalla abierta todavía no está en la lista: se agrega al final.
+        setMesas((ms) => (ids ? [...ms.map((m) => nuevas.find((n) => n.id === m.id) ?? m), ...nuevas.filter((n) => !ms.some((m) => m.id === n.id))] : nuevas));
       } catch {
         /* la franja de conexión ya lo dice; se vuelve a intentar solo */
       }
@@ -49,13 +51,14 @@ export default function Mesero() {
   const palabra = config.marca.textos.palabra_mesa;
   const conectado = useEventos("/api/mesero/eventos", (tipo, datos) => {
     cambios.current.agregar(...datos.mesas);
-    const m = tipo === "sesion.pagada" && mesas.find((x) => x.id === datos.mesas[0]);
-    if (m) aviso(`${palabra} ${m.numero} pagada`);
+    const m = mesas.find((x) => x.id === datos.mesas[0]);
+    if (m && tipo === "sesion.pagada") aviso(`${palabra} ${m.numero} pagada`);
+    if (m && tipo === "sesion.cobro_pedido") aviso(`${palabra} ${m.numero} quiere pagar`);
   }, cargar);
 
   const mesa = mesas.find((m) => m.id === elegida) ?? null;
   const quieta = (m: MesaPiso) => (m.minutos_sin_movimiento ?? 0) >= SIN_MOVIMIENTO_MIN;
-  const atencion = (m: MesaPiso) => m.estado === "cuenta_pedida" || m.estado === "por_autorizar" || !!m.sesion?.pagada_en || quieta(m) || !!m.sesion?.codigo_bloqueado || !!m.sesion?.rondas.some((r) => r.estado === "listo");
+  const atencion = (m: MesaPiso) => m.estado === "cuenta_pedida" || m.estado === "por_autorizar" || !!m.sesion?.pagada_en || !!m.sesion?.solicitudes.length || quieta(m) || !!m.sesion?.codigo_bloqueado || !!m.sesion?.rondas.some((r) => r.estado === "listo");
   const visibles = filtro === "atencion" ? mesas.filter(atencion) : mesas;
   const ocupadas = mesas.filter((m) => m.estado !== "libre").length;
   const porCobrar = mesas.reduce((a, m) => a + (m.sesion?.cuenta.saldo_centavos ?? 0), 0);
@@ -78,6 +81,7 @@ export default function Mesero() {
             </button>
           </div>
         </header>
+        <QuierenPagar mesas={mesas} palabra={palabra} recargar={cargar} aviso={aviso} />
         <MesasPagadas
           mesas={mesas}
           palabra={palabra}
@@ -480,10 +484,10 @@ function QrPendientes({ sesion, recargar, aviso }: { sesion: Sesion; recargar: (
   );
 }
 
-type Metodo = "efectivo" | "terminal" | "saldo";
+type Metodo = "efectivo" | "terminal" | "spei" | "saldo";
 type OpcionCobro = "mis_platillos" | "dividir" | "toda_la_cuenta" | "otra_cantidad";
 
-/** Cobro en efectivo, terminal o saldo a favor. El monto final lo calcula el servidor. */
+/** Cobro en efectivo, terminal, transferencia o saldo a favor. El monto final lo calcula el servidor. */
 function Cobrar({ sesion, recargar, aviso }: { sesion: Sesion; recargar: () => Promise<void>; aviso: Aviso }) {
   const { config } = useNegocio();
   const conDeuda = sesion.comensales.filter((c) => (sesion.cuenta.por_comensal[c.id]?.pendiente_centavos ?? 0) > 0);
@@ -497,6 +501,7 @@ function Cobrar({ sesion, recargar, aviso }: { sesion: Sesion; recargar: () => P
   const [referencia, setReferencia] = useState("");
   const [enviando, setEnviando] = useState(false);
   const operacion = useRef(crearOperacion());
+  const pideFolio = metodo === "terminal" || metodo === "spei";
   const saldo = sesion.cuenta.saldo_a_favor?.[pagador] ?? 0;
   // Quien ya no debe deja de estar elegido, para que el siguiente cobro no salga a su nombre.
   const debe = conDeuda.some((c) => c.id === pagador);
@@ -529,13 +534,13 @@ function Cobrar({ sesion, recargar, aviso }: { sesion: Sesion; recargar: () => P
         personas: opcion === "dividir" ? personas : null,
         monto: opcion === "otra_cantidad" ? aCentavos(otra) : null,
         propina_porcentaje: metodo === "saldo" ? null : propina,
-        referencia: metodo === "terminal" ? referencia.trim() : null,
+        referencia: pideFolio ? referencia.trim() : null,
       };
       const r = await api<{ pago: PagoResumen; nuevo: boolean }>(`/api/mesero/sesiones/${sesion.id}/pagos`, {
         method: "POST",
         json: { ...cobro, operacion_id: operacion.current.idPara(cobro) },
       });
-      aviso(r.nuevo ? `Cobrado ${pesos(r.pago.total_centavos)} (${metodo})` : `Ese cobro de ${pesos(r.pago.total_centavos)} ya estaba registrado`);
+      aviso(r.nuevo ? `Cobrado ${pesos(r.pago.total_centavos)} (${NOMBRE_METODO[metodo].toLowerCase()})` : `Ese cobro de ${pesos(r.pago.total_centavos)} ya estaba registrado`);
       operacion.current.terminar();
       setReferencia("");
       setOtra("");
@@ -549,7 +554,7 @@ function Cobrar({ sesion, recargar, aviso }: { sesion: Sesion; recargar: () => P
   };
 
   const opciones: [OpcionCobro, string][] = [["mis_platillos", "Lo suyo"], ["dividir", "Dividir"], ["toda_la_cuenta", "Todo"], ["otra_cantidad", "Otra cantidad"]];
-  const metodos: [Metodo, string][] = [["efectivo", "Efectivo"], ["terminal", "Terminal"], ...(saldo > 0 ? ([["saldo", `Saldo ${pesos(saldo)}`]] as [Metodo, string][]) : [])];
+  const metodos: [Metodo, string][] = [["efectivo", "Efectivo"], ["terminal", "Terminal"], ["spei", "Transferencia"], ...(saldo > 0 ? ([["saldo", `Saldo ${pesos(saldo)}`]] as [Metodo, string][]) : [])];
   return (
     <section className="pila cobro-mesero" style={{ ["--gap" as string]: "10px" }}>
       <h3 className="mayus suave">Cobrar</h3>
@@ -586,13 +591,13 @@ function Cobrar({ sesion, recargar, aviso }: { sesion: Sesion; recargar: () => P
       <div className="chips">
         {metodos.map(([id, t]) => <button key={id} className="chip" aria-pressed={metodo === id} onClick={() => setMetodo(id)}>{t}</button>)}
       </div>
-      {metodo === "terminal" && <input className="entrada mono" placeholder="Folio del voucher" value={referencia} onChange={(e) => setReferencia(e.target.value)} maxLength={80} />}
+      {pideFolio && <input className="entrada mono" placeholder={metodo === "spei" ? "Clave de rastreo o folio" : "Folio del voucher"} value={referencia} onChange={(e) => setReferencia(e.target.value)} maxLength={80} />}
       {metodo !== "saldo" && config.marca.propinas.length > 0 && (
         <div className="chips">
           {config.marca.propinas.map((p) => <button key={p} className="chip" aria-pressed={propina === p} onClick={() => setPropina(p)}>{p === 0 ? "Sin propina" : `${p}%`}</button>)}
         </div>
       )}
-      <button className="btn btn-primario btn-bloque" onClick={cobrar} disabled={enviando || !pagador || (metodo === "terminal" && !referencia.trim()) || (opcion === "otra_cantidad" && !aCentavos(otra))}>
+      <button className="btn btn-primario btn-bloque" onClick={cobrar} disabled={enviando || !pagador || (pideFolio && !referencia.trim()) || (opcion === "otra_cantidad" && !aCentavos(otra))}>
         Registrar cobro
       </button>
     </section>

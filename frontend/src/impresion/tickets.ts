@@ -110,7 +110,7 @@ export function cuenta(d: DatosCuenta, cfg: Impresion, conCajon = false): Ticket
     sugeridas.forEach((p) => tk.columnas2(`  ${p}%`, pesos(Math.round((d.consumo_centavos * p) / 100))));
   }
   if (d.urlPago) {
-    tk.renglon().alinear("centro").renglon("Paga tu parte con CoDi:").qr(d.urlPago, cfg.ancho_mm === 58 ? 4 : 6).renglon();
+    tk.renglon().alinear("centro").renglon("Paga tu parte aquí:").qr(d.urlPago, cfg.ancho_mm === 58 ? 4 : 6).renglon();
   }
   tk.alinear("centro");
   if (cfg.pie) tk.renglon().parrafo(cfg.pie);

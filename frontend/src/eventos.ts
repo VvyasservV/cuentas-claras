@@ -7,6 +7,7 @@ export const TIPOS_EVENTO = [
   "sesion.reabierta",
   "sesion.pago",
   "sesion.pagada",
+  "sesion.cobro_pedido",
   "ronda.nueva",
   "ronda.actualizada",
   "item.cancelado",

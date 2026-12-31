@@ -40,7 +40,8 @@ APERTURAS = ("mesero", "cliente", "cliente_autorizado")
 ROLES = ("dueno", "mesero", "cocina")
 ESTADOS_SESION = ("por_autorizar", "abierta", "cuenta_pedida", "cerrada")
 ESTADOS_RONDA = ("nuevo", "preparando", "listo", "entregado")
-METODOS_PAGO = ("codi", "efectivo", "terminal", "saldo")
+METODOS_PAGO = ("codi", "efectivo", "terminal", "spei", "saldo")
+FORMAS_EN_MESA = ("efectivo", "tarjeta", "wallet", "spei")
 OPCIONES_PAGO = ("mis_platillos", "dividir", "toda_la_cuenta", "otra_cantidad")
 ESTADOS_PAGO = ("creando_cobro", "pendiente", "pagado", "expirado", "fallido", "cancelado", "en_revision")
 # Estados que todavía apartan porciones (ver servicios/consumo.py).
@@ -91,6 +92,8 @@ class Restaurante(Base):
     # Tema y textos del menú, y ajustes de la impresora de tickets (ver servicios/marca.py).
     marca: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
     impresion: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
+    # Qué se acepta además de CoDi y la cuenta para transferencias (ver servicios/formas_pago.py).
+    formas_pago: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
     creado_en: Mapped[datetime] = _ahora()
 
 
@@ -347,10 +350,10 @@ class Pago(Base):
             name="ck_pago_montos",
         ),
         CheckConstraint("total_centavos = monto_consumo_centavos + propina_centavos", name="ck_pago_total"),
-        # CoDi siempre tiene llave de idempotencia; efectivo y terminal, identificador de operación.
+        # CoDi siempre tiene llave de idempotencia; lo que registra el personal, identificador de operación.
         CheckConstraint("metodo <> 'codi' OR idempotency_key IS NOT NULL", name="ck_pago_codi_llave"),
-        CheckConstraint("metodo NOT IN ('efectivo', 'terminal') OR operacion_id IS NOT NULL", name="ck_pago_manual_operacion"),
-        CheckConstraint("metodo NOT IN ('efectivo', 'terminal', 'saldo') OR estado = 'pagado'", name="ck_pago_manual_pagado"),
+        CheckConstraint("metodo NOT IN ('efectivo', 'terminal', 'spei') OR operacion_id IS NOT NULL", name="ck_pago_manual_operacion"),
+        CheckConstraint("metodo NOT IN ('efectivo', 'terminal', 'spei', 'saldo') OR estado = 'pagado'", name="ck_pago_manual_pagado"),
         CheckConstraint("idempotency_key IS NULL OR idempotency_hash IS NOT NULL", name="ck_pago_llave_hash"),
         UniqueConstraint("restaurante_id", "idempotency_key", name="uq_pago_idempotencia"),
         UniqueConstraint("restaurante_id", "operacion_id", name="uq_pago_operacion"),
@@ -405,6 +408,34 @@ class Pago(Base):
     # Barrido: cuándo le toca otra consulta y cuántas veces pey dio una respuesta que no se arregla sola.
     proximo_intento_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     consultas_rechazadas: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
+
+class SolicitudCobro(Base):
+    """Un comensal avisa que quiere pagar en la mesa. No es dinero: el pago nace al confirmarlo el personal."""
+
+    __tablename__ = "solicitud_cobro"
+    __table_args__ = (
+        CheckConstraint(_en("forma", FORMAS_EN_MESA), name="ck_solicitud_forma"),
+        CheckConstraint(_en("estado", ("abierta", "cobrada", "cancelada")), name="ck_solicitud_estado"),
+        CheckConstraint("(estado = 'cobrada') = (pago_id IS NOT NULL)", name="ck_solicitud_pago"),
+        CheckConstraint("total_centavos > 0", name="ck_solicitud_total"),
+        Index("uq_solicitud_abierta", "comensal_id", unique=True, postgresql_where=text("estado = 'abierta'")),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    restaurante_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("restaurante.id"))
+    sesion_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sesion_mesa.id"), index=True)
+    comensal_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("comensal.id"))
+    forma: Mapped[str] = mapped_column(String(10))
+    opcion: Mapped[str] = mapped_column(String(20))
+    personas: Mapped[int | None] = mapped_column(Integer)
+    monto_centavos: Mapped[int | None] = mapped_column(Integer)
+    propina_porcentaje: Mapped[int | None] = mapped_column(Integer)
+    total_centavos: Mapped[int] = mapped_column(Integer)  # lo que vio quien paga; se compara al cobrar
+    estado: Mapped[str] = mapped_column(String(10))
+    pago_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("pago.id"))
+    creado_en: Mapped[datetime] = _ahora()
+    atendida_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class AplicacionPago(Base):

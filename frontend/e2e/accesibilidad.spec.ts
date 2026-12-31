@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { comoDueno, DUENO, entrar, mesaAbierta, pedirAlgo, revisar } from "./apoyo";
+import { comoDueno, DUENO, entrar, mesaAbierta, pagarEnElBanco, pedirAlgo, revisar } from "./apoyo";
 
 let api: Awaited<ReturnType<typeof comoDueno>>;
 test.beforeAll(async () => {
@@ -29,7 +29,7 @@ test("el comensal", async ({ page }) => {
   await page.getByRole("button", { name: /^Pagar/ }).click();
   await expect(page.getByAltText("Código QR de CoDi")).toBeVisible();
   await revisar(page, "QR");
-  await page.getByRole("button", { name: /Simular/ }).click();
+  await pagarEnElBanco(page);
   await expect(page.getByRole("heading", { name: "¡Pagado!" })).toBeVisible();
   await revisar(page, "pagado");
   await page.getByRole("button", { name: "Ver la cuenta" }).click();

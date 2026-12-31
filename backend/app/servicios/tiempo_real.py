@@ -27,7 +27,7 @@ log = logging.getLogger("cuentas.tiempo_real")
 # La interfaz tiene la misma lista en frontend/src/eventos.ts: EventSource ignora los tipos que no
 # conoce sin avisar. Una prueba compara las dos.
 TIPOS = frozenset({
-    "sesion.snapshot", "sesion.actualizada", "sesion.abierta", "sesion.cerrada", "sesion.reabierta", "sesion.pago", "sesion.pagada",
+    "sesion.snapshot", "sesion.actualizada", "sesion.abierta", "sesion.cerrada", "sesion.reabierta", "sesion.pago", "sesion.cobro_pedido", "sesion.pagada",
     "ronda.nueva", "ronda.actualizada", "item.cancelado",
     "menu.disponibilidad", "menu.actualizado", "menu.marca",
 })
