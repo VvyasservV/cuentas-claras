@@ -120,3 +120,14 @@ test("el dueño le da su esencia al menú desde el panel", async ({ page }) => {
   await expect(page.locator("main.e-ventana-boleto")).toBeVisible();
   await expect(page.locator(".agua i").first()).toBeAttached();
 });
+
+test("el fondo llena la pantalla, no solo la columna", async ({ page }) => {
+  await vestir({ fondo: { patron: "puntos" }, marca_agua: { tipo: "texto", texto: "Doña Lupe", acomodo: "centro", opacidad: 20 }, animaciones: { entrada: "deslizar" } });
+  await entrar(page, await mesaAbierta(api));
+  const pantalla = await page.evaluate(() => ({ width: document.documentElement.clientWidth, height: innerHeight }));
+  await expect.poll(() => page.locator(".fondo-marca").boundingBox()).toMatchObject({ x: 0, y: 0, ...pantalla });
+  const agua = (await page.locator(".agua i").boundingBox())!;
+  expect(Math.abs(agua.x + agua.width / 2 - pantalla.width / 2)).toBeLessThan(8);
+  expect(agua.width).toBeGreaterThan(200);
+  if (process.env.CAPTURA) await page.screenshot({ path: process.env.CAPTURA });
+});

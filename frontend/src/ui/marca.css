@@ -129,3 +129,6 @@
 }
 .portada.arriba { margin-top: calc(-16px - env(safe-area-inset-top)); margin-bottom: -64px; }
 .portada.arriba + .barra-mesa { position: relative; z-index: 1; }
+/* Una sola tiene que asomar entre los recuadros: va al doble, sin pasarse de la pantalla. */
+.agua-centro { --tam-centro: min(calc(var(--tam) * 2), 80vw); }
+.agua-centro i { width: var(--tam-centro); height: var(--tam-centro); font-size: min(calc(var(--tam-centro) / var(--largo) * 1.9), 96px); }
