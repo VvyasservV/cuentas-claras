@@ -132,7 +132,7 @@ async def test_la_pantalla_en_vivo_se_corta_al_desactivar(datos, mesero, monkeyp
         m = await s.scalar(select(UsuarioStaff).where(UsuarioStaff.rol == "mesero"))
         sesion = seguridad.leer_staff(mesero.cookies[seguridad.COOKIE_STAFF], "x" * 40)
     gen = tiempo_real.stream(db.fabrica(), [tiempo_real.canal_piso(m.restaurante_id)], 0, vigente=personal.sigue_vigente(sesion))
-    assert await anext(gen) == ": ping\n\n"
+    assert "event: listo" in await anext(gen) and "event: ping" in await anext(gen)
     await sql("DELETE FROM sesion_staff")
     assert len([x async for x in gen]) < 20  # termina sola
 

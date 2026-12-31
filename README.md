@@ -42,6 +42,7 @@ mesero. Un restaurante nuevo empieza con el mesero autorizando cada mesa.
 | `FERNET_KEYS` | Llaves que cifran las credenciales de pey, separadas por comas. La primera cifra y todas descifran. `FERNET_KEY` sigue funcionando con una sola. |
 | `COOKIES_SEGURAS` | `1` por omisión: cookies solo por https, HSTS y sin documentación pública de la API. `0` solo en desarrollo. |
 | `CABECERA_IP` | Cabecera donde el proxy pone la IP del visitante, por ejemplo `CF-Connecting-IP`. Úsala solo si todas las peticiones pasan por ese proxy. |
+| `TIEMPO_REAL` | `avisos` (por defecto): Postgres avisa a las pantallas en cuanto algo cambia. Usa `sondeo` si la base está detrás de un pooler como pgbouncer; las pantallas preguntan cada segundo. |
 | `FORWARDED_ALLOW_IPS` | De qué redes se acepta `X-Forwarded-For`. La imagen trae las privadas. |
 | `DEMO` | `1` crea el restaurante de demo. En un servidor también pide `DEMO_CLAVE_DUENO`, `DEMO_CLAVE_MESERO` y `DEMO_CLAVE_COCINA`. |
 

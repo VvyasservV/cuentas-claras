@@ -7,7 +7,7 @@ import { crearOperacion } from "../operacion";
 import { aplicarMarca, clasesDe, completar, type Marca } from "../tema";
 import { Celebracion, FondoMarca } from "../ui/marca";
 import { ESTADO_RONDA, type Categoria, type Item, type PagoResumen, type Platillo, type Sesion } from "../tipos";
-import { Avatar, Hoja, Progreso, useAviso } from "../ui/comun";
+import { Avatar, Hoja, Progreso, SinConexion, useAviso } from "../ui/comun";
 import { EntreCuantos, RepartirItem, textoDivision } from "../ui/Reparto";
 import "./cliente.css";
 
@@ -46,7 +46,7 @@ export default function Mesa() {
     cargar();
   }, [qr]);
 
-  useEventos(sesion ? `/api/sesiones/${sesion.id}/eventos` : null, (tipo, datos) => {
+  const conectado = useEventos(sesion ? `/api/sesiones/${sesion.id}/eventos` : null, (tipo, datos) => {
     if (tipo === "sesion.snapshot") setSesion((s) => (s && datos.version < s.version ? s : { ...datos, yo: s?.yo ?? datos.yo }));
     if (tipo === "menu.disponibilidad")
       setInfo((i) => i && { ...i, menu: i.menu.map((c) => ({ ...c, platillos: c.platillos.map((p) => (p.id === datos.platillo_id ? { ...p, disponible: datos.disponible } : p)) })) });
@@ -81,6 +81,7 @@ export default function Mesa() {
 
   return (
     <Pantalla marca={info.marca}>
+      <SinConexion conectado={conectado} />
       <Propuestas sesion={sesion} />
       {vista === "menu" && <Menu info={info} sesion={sesion} irCarrito={() => setVista("carrito")} />}
       {vista === "carrito" && <Carrito info={info} sesion={sesion} volver={() => setVista("menu")} irPagar={() => setVista("pagar")} aviso={aviso} />}

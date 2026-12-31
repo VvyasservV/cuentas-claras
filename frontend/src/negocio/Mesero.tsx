@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { api, useEventos } from "../api";
 import { aCentavos, pesos } from "../dinero";
+import { agrupar, cadaTanto } from "../eventos";
 import { imprimirTicket } from "../impresion/impresora";
 import { cuenta } from "../impresion/tickets";
 import { crearOperacion } from "../operacion";
 import { ESTADO_RONDA, type Item, type PagoResumen, type Sesion } from "../tipos";
-import { Avatar, Progreso, useAviso } from "../ui/comun";
+import { Avatar, Progreso, SinConexion, useAviso } from "../ui/comun";
 import { EntreCuantos, RepartirItem, textoDivision } from "../ui/Reparto";
 import { useNegocio } from "./contexto";
 
@@ -22,13 +23,28 @@ export default function Mesero() {
   const [filtro, setFiltro] = useState<"todas" | "atencion">("todas");
   const [cerrada, setCerrada] = useState<{ id: string; numero: string } | null>(null);
 
-  const cargar = async () => setMesas(await api<MesaPiso[]>("/api/mesero/mesas"));
+  // Una lectura a la vez y en orden: una respuesta lenta no puede tapar a otra más nueva.
+  const cola = useRef<Promise<void>>(Promise.resolve());
+  const traer = (ids?: string[]) =>
+    (cola.current = cola.current.then(async () => {
+      try {
+        const nuevas = await api<MesaPiso[]>(`/api/mesero/mesas${ids ? `?${ids.map((i) => `mesa=${i}`).join("&")}` : ""}`);
+        setMesas((ms) => (ids ? ms.map((m) => nuevas.find((n) => n.id === m.id) ?? m) : nuevas));
+      } catch {
+        /* la franja de conexión ya lo dice; se vuelve a intentar solo */
+      }
+    }));
+  const cargar = () => traer();
+  const cambios = useRef(agrupar<string>(300, traer));
   useEffect(() => {
     cargar();
+    const dejar = cadaTanto(60000, cargar);
+    return () => {
+      dejar();
+      cambios.current.cancelar();
+    };
   }, []);
-  useEventos("/api/mesero/eventos", (tipo) => {
-    if (tipo.startsWith("sesion.") || tipo.startsWith("ronda.")) cargar();
-  });
+  const conectado = useEventos("/api/mesero/eventos", (_tipo, datos) => cambios.current.agregar(...datos.mesas), cargar);
 
   const mesa = mesas.find((m) => m.id === elegida) ?? null;
   const quieta = (m: MesaPiso) => (m.minutos_sin_movimiento ?? 0) >= SIN_MOVIMIENTO_MIN;
@@ -40,6 +56,7 @@ export default function Mesero() {
   return (
     <div className={`piso${mesa ? " con-detalle" : ""}`}>
       <div className="piso-principal">
+        <SinConexion conectado={conectado} />
         <header className="piso-encabezado">
           <div>
             <h1 className="display">Mesas</h1>

@@ -473,7 +473,7 @@ class Evento(Base):
     """Cada cambio que se avisa por SSE. Se escribe en la misma transacción que el cambio."""
 
     __tablename__ = "evento"
-    __table_args__ = (Index("ix_evento_canal_id", "canal", "id"),)
+    __table_args__ = (Index("ix_evento_canal_id", "canal", "id"), Index("ix_evento_creado_en", "creado_en"))
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     restaurante_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("restaurante.id"))

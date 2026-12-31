@@ -130,3 +130,5 @@ textarea.entrada { padding: 12px 16px; min-height: 80px; resize: vertical; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
+
+.sin-conexion { position: sticky; top: 0; z-index: 20; padding: 10px 14px; border-radius: 10px; margin-bottom: 12px; background: #7a2e0e; color: #fff; font-size: 14px; font-weight: 600; }

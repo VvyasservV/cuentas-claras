@@ -6,15 +6,14 @@ import uuid
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Header, Request, Response
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import db as base
 from app.db import sesion_db
-from app.dependencias import con_rol
+from app.dependencias import con_rol, desde_evento, respuesta_sse
 from app.modelos import Mesa, Pago, SesionMesa, UsuarioStaff
 from app.servicios import cobros, division, pagos, pedidos, personal, sesiones, tiempo_real
 
@@ -71,28 +70,30 @@ class Cerrar(BaseModel):
 
 
 @router.get("/mesas")
-async def mesas(staff: UsuarioStaff = Depends(mesero), db: AsyncSession = Depends(sesion_db)):
-    filas = (
-        await db.execute(
-            select(Mesa, SesionMesa)
-            .outerjoin(SesionMesa, (SesionMesa.mesa_id == Mesa.id) & SesionMesa.estado.in_(sesiones.ACTIVAS))
-            .where(Mesa.restaurante_id == staff.restaurante_id, Mesa.activa.is_(True))
-            .order_by(Mesa.numero)
-        )
-    ).all()
-    quietas = await sesiones.minutos_sin_movimiento(db, [s.id for _, s in filas if s])
-    resultado = []
-    for mesa, sesion in filas:
-        resultado.append(
-            {
-                "id": str(mesa.id),
-                "numero": mesa.numero,
-                "estado": sesion.estado if sesion else "libre",
-                "minutos_sin_movimiento": quietas.get(sesion.id) if sesion else None,
-                "sesion": await sesiones.snapshot(db, sesion, para_staff=True) if sesion else None,
-            }
-        )
-    return resultado
+async def mesas(mesa: list[uuid.UUID] = Query(default=[]), staff: UsuarioStaff = Depends(mesero), db: AsyncSession = Depends(sesion_db)):
+    """Todo el piso, o solo las mesas que se pidan. Mismas consultas con una mesa que con veinte."""
+    consulta = (
+        select(Mesa, SesionMesa)
+        .outerjoin(SesionMesa, (SesionMesa.mesa_id == Mesa.id) & SesionMesa.estado.in_(sesiones.ACTIVAS))
+        .where(Mesa.restaurante_id == staff.restaurante_id, Mesa.activa.is_(True))
+        .order_by(Mesa.numero)
+    )
+    if mesa:
+        consulta = consulta.where(Mesa.id.in_(mesa))
+    filas = (await db.execute(consulta)).all()
+    abiertas = [s for _, s in filas if s]
+    quietas = await sesiones.minutos_sin_movimiento(db, [s.id for s in abiertas])
+    estados = await sesiones.snapshots(db, abiertas, para_staff=True)
+    return [
+        {
+            "id": str(m.id),
+            "numero": m.numero,
+            "estado": s.estado if s else "libre",
+            "minutos_sin_movimiento": quietas.get(s.id) if s else None,
+            "sesion": estados[s.id] if s else None,
+        }
+        for m, s in filas
+    ]
 
 
 @router.post("/mesas/{mesa_id}/abrir")
@@ -227,12 +228,9 @@ async def eventos(
     request: Request,
     staff: UsuarioStaff = Depends(mesero),
     db: AsyncSession = Depends(sesion_db),
-    last_event_id: int | None = Header(default=None),
+    desde: int | None = Depends(desde_evento),
 ):
     # La sesión con la que se validó al personal quedaría abierta mientras viva el stream.
     await db.close()
-    return StreamingResponse(
-        tiempo_real.stream(base.fabrica(), [tiempo_real.canal_piso(staff.restaurante_id)], last_event_id, vigente=personal.sigue_vigente(request.state.sesion_staff)),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-    )
+    canales = personal.canales(staff.id, tiempo_real.canal_piso(staff.restaurante_id))
+    return respuesta_sse(tiempo_real.stream(base.fabrica(), canales, desde, vigente=personal.sigue_vigente(request.state.sesion_staff)))

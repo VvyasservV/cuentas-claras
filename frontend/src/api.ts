@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { escuchar, type TipoEvento } from "./eventos";
 
 export class ErrorApi extends Error {
   constructor(public estado: number, mensaje: string) {
@@ -29,37 +30,23 @@ export async function api<T = unknown>(ruta: string, opciones: RequestInit & { j
   return datos as T;
 }
 
-/** Escucha un stream SSE; EventSource ya reintenta y manda Last-Event-ID solo. */
-export function useEventos(ruta: string | null, manejar: (tipo: string, datos: any) => void) {
-  const ref = useRef(manejar);
-  ref.current = manejar;
+/** Escucha un stream del servidor. Devuelve si hay conexión; `listo` corre al conectar y al reconectar. */
+export function useEventos(ruta: string | null, manejar: (tipo: TipoEvento, datos: any) => void, listo?: () => void): boolean {
+  const [conectado, setConectado] = useState(true);
+  const ref = useRef({ manejar, listo });
+  ref.current = { manejar, listo };
   useEffect(() => {
     if (!ruta) return;
-    const es = new EventSource(ruta, { withCredentials: true });
-    // Se cierra solo si el servidor rechaza la reconexión; un corte de red se reintenta.
-    es.onerror = () => {
-      if (es.readyState === EventSource.CLOSED) avisarSinSesion();
-    };
-    const tipos = [
-      "sesion.snapshot",
-      "sesion.actualizada",
-      "sesion.abierta",
-      "sesion.cerrada",
-      "ronda.nueva",
-      "ronda.actualizada",
-      "menu.disponibilidad",
-      "menu.actualizado",
-      "menu.marca",
-      "pago.actualizado",
-    ];
-    const oyentes = tipos.map((t) => {
-      const f = (e: MessageEvent) => ref.current(t, JSON.parse(e.data));
-      es.addEventListener(t, f);
-      return [t, f] as const;
+    const cerrar = escuchar(ruta, {
+      evento: (tipo, datos) => ref.current.manejar(tipo, datos),
+      listo: () => ref.current.listo?.(),
+      conexion: setConectado,
+      sinSesion: avisarSinSesion,
     });
     return () => {
-      oyentes.forEach(([t, f]) => es.removeEventListener(t, f));
-      es.close();
+      cerrar();
+      setConectado(true);
     };
   }, [ruta]);
+  return conectado;
 }

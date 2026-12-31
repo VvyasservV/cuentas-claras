@@ -7,6 +7,7 @@ misma transacción (ver sesiones.cambio).
 from __future__ import annotations
 
 import uuid
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -22,14 +23,6 @@ SIGUIENTE = {"nuevo": "preparando", "preparando": "listo", "listo": "entregado"}
 ANTERIOR = {"preparando": "nuevo", "listo": "preparando"}
 MAX_CANTIDAD = 50
 VENTANA_TOPE = timedelta(minutes=15)
-
-
-def canal_cocina(restaurante_id: uuid.UUID) -> str:
-    return f"cocina:{restaurante_id}"
-
-
-def canal_menu(restaurante_id: uuid.UUID) -> str:
-    return f"menu:{restaurante_id}"
 
 
 def _actor(quien: Comensal | UsuarioStaff) -> Actor:
@@ -247,22 +240,29 @@ async def aplicar_reparto(db: AsyncSession, sesion: SesionMesa, quien: Comensal 
 # --- rondas ------------------------------------------------------------------
 
 
-async def tarjeta_cocina(db: AsyncSession, ronda: Ronda) -> dict[str, Any]:
-    sesion = await db.get(SesionMesa, ronda.sesion_id)
-    mesa = await db.get(Mesa, sesion.mesa_id)
-    items = await db.scalars(select(Item).where(Item.ronda_id == ronda.id).order_by(Item.creado_en, Item.id))
-    return {
-        "id": str(ronda.id),
-        "sesion_id": str(ronda.sesion_id),
-        "mesa": mesa.numero,
-        "numero": ronda.numero,
-        "estado": ronda.estado,
-        "enviada_en": ronda.enviada_en.isoformat(),
-        "items": [
+async def tarjetas_cocina(db: AsyncSession, rondas: list[Ronda]) -> list[dict[str, Any]]:
+    """Dos consultas sin importar cuántas rondas sean."""
+    if not rondas:
+        return []
+    mesas = dict((await db.execute(
+        select(SesionMesa.id, Mesa.numero).join(Mesa, Mesa.id == SesionMesa.mesa_id).where(SesionMesa.id.in_({r.sesion_id for r in rondas}))
+    )).all())
+    items: dict[uuid.UUID, list[dict[str, Any]]] = defaultdict(list)
+    for i in await db.scalars(select(Item).where(Item.ronda_id.in_([r.id for r in rondas])).order_by(Item.creado_en, Item.id)):
+        items[i.ronda_id].append(
             {"id": str(i.id), "nombre": i.nombre_snapshot, "cantidad": i.cantidad, "notas": i.notas, "cancelado": i.cancelado}
-            for i in items
-        ],
-    }
+        )
+    return [
+        {
+            "id": str(r.id), "sesion_id": str(r.sesion_id), "mesa": mesas[r.sesion_id], "numero": r.numero, "estado": r.estado,
+            "enviada_en": r.enviada_en.isoformat(), "items": items[r.id],
+        }
+        for r in rondas
+    ]
+
+
+async def tarjeta_cocina(db: AsyncSession, ronda: Ronda) -> dict[str, Any]:
+    return (await tarjetas_cocina(db, [ronda]))[0]
 
 
 async def enviar_ronda(db: AsyncSession, sesion_id: uuid.UUID, quien: Comensal | UsuarioStaff, version_esperada: int | None) -> Ronda:
@@ -310,7 +310,7 @@ async def enviar_ronda(db: AsyncSession, sesion_id: uuid.UUID, quien: Comensal |
     await db.flush()
     await db.refresh(ronda)
     auditar(db, sesion, _actor(quien), "enviar_ronda", None, {"ronda": numero, "items": len(carrito)})
-    tiempo_real.publicar(db, sesion.restaurante_id, canal_cocina(sesion.restaurante_id), "ronda.nueva", await tarjeta_cocina(db, ronda))
+    tiempo_real.publicar(db, sesion.restaurante_id, tiempo_real.canal_cocina(sesion.restaurante_id), "ronda.nueva", await tarjeta_cocina(db, ronda))
     await cambio(db, sesion)
     await db.commit()
     return ronda
@@ -331,7 +331,7 @@ async def cambiar_estado_ronda(db: AsyncSession, staff: UsuarioStaff, ronda_id: 
     ronda.estado_cambiado_en = datetime.now(timezone.utc)
     await db.flush()
     tiempo_real.publicar(
-        db, staff.restaurante_id, canal_cocina(staff.restaurante_id), "ronda.actualizada", {"id": str(ronda.id), "estado": estado}
+        db, staff.restaurante_id, tiempo_real.canal_cocina(staff.restaurante_id), "ronda.actualizada", {"id": str(ronda.id), "estado": estado}
     )
     await cambio(db, sesion)
     await db.commit()
@@ -381,7 +381,7 @@ async def cancelar_item(db: AsyncSession, staff: UsuarioStaff, item_id: uuid.UUI
     auditar(db, sesion, Actor("staff", staff.id), "cancelar_item", {"item_id": str(item.id), "nombre": item.nombre_snapshot},
             {"motivo": motivo, "saldo_a_favor": {str(k): v for k, v in devuelto.items()}})
     tiempo_real.publicar(
-        db, staff.restaurante_id, canal_cocina(staff.restaurante_id), "item.cancelado", {"ronda_id": str(item.ronda_id), "item_id": str(item.id)}
+        db, staff.restaurante_id, tiempo_real.canal_cocina(staff.restaurante_id), "item.cancelado", {"ronda_id": str(item.ronda_id), "item_id": str(item.id)}
     )
     await cambio(db, sesion)
     await db.commit()
@@ -397,7 +397,7 @@ async def tablero(db: AsyncSession, restaurante_id: uuid.UUID) -> list[dict[str,
         .where(Ronda.restaurante_id == restaurante_id, Ronda.estado.in_(("nuevo", "preparando", "listo")))
         .order_by(Ronda.enviada_en, Ronda.numero)
     )
-    return [await tarjeta_cocina(db, r) for r in rondas]
+    return await tarjetas_cocina(db, list(rondas))
 
 
 async def disponibilidad(db: AsyncSession, staff: UsuarioStaff, platillo_id: uuid.UUID, disponible: bool) -> Platillo:
@@ -409,7 +409,7 @@ async def disponibilidad(db: AsyncSession, staff: UsuarioStaff, platillo_id: uui
     if platillo.disponible != disponible:
         platillo.disponible = disponible
         tiempo_real.publicar(
-            db, staff.restaurante_id, canal_menu(staff.restaurante_id), "menu.disponibilidad", {"platillo_id": str(platillo.id), "disponible": disponible}
+            db, staff.restaurante_id, tiempo_real.canal_menu(staff.restaurante_id), "menu.disponibilidad", {"platillo_id": str(platillo.id), "disponible": disponible}
         )
     await db.commit()
     return platillo

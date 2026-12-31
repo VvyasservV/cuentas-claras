@@ -2,22 +2,20 @@
 
 from __future__ import annotations
 
-import json
 import uuid
 
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
-from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import db as base, seguridad
 from app.db import sesion_db
-from app.dependencias import comensal_actual, config
+from app.dependencias import comensal_actual, config, desde_evento, respuesta_sse
 from app.modelos import Categoria, Comensal, Pago, Platillo, SesionMesa
-from app.servicios import cobros, division, marca as marcas, pagos, pedidos, propuestas, sesiones, tiempo_real
+from app.servicios import cobros, division, marca as marcas, pagos, pedidos, propuestas, sesiones
 
 router = APIRouter(prefix="/api", tags=["cliente"])
 
@@ -147,21 +145,11 @@ async def eventos_sesion(
     sesion_id: uuid.UUID,
     db: AsyncSession = Depends(sesion_db),
     yo: Comensal | None = Depends(comensal_actual),
-    last_event_id: int | None = Header(default=None),
+    desde: int | None = Depends(desde_evento),
 ):
     sesion = await _sesion_del_comensal(db, sesion_id, yo)
-    inicial = None
-    if last_event_id is None:
-        datos = await sesiones.snapshot(db, sesion, yo=yo.id)
-        inicial = f"event: sesion.snapshot\ndata: {json.dumps(datos, ensure_ascii=False)}\n\n"
     await db.close()
-    return StreamingResponse(
-        tiempo_real.stream(
-            base.fabrica(), [tiempo_real.canal_sesion(sesion_id), pedidos.canal_menu(sesion.restaurante_id)], last_event_id, inicial
-        ),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-    )
+    return respuesta_sse(sesiones.stream_de_mesa(base.fabrica(), sesion_id, sesion.restaurante_id, desde, yo.id))
 
 
 def _yo(yo: Comensal | None) -> Comensal:

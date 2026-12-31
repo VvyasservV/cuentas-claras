@@ -1,10 +1,11 @@
 import asyncio
+import uuid
 
 from sqlalchemy import select
 
 from app import db
 from app.modelos import Auditoria, Evento
-from app.servicios import tiempo_real
+from app.servicios import sesiones, tiempo_real
 from tests.conftest import cliente, configurar
 
 
@@ -149,7 +150,7 @@ async def test_cada_cambio_deja_evento_con_version(app, datos):
         eventos = await tiempo_real.eventos_desde(sdb, [tiempo_real.canal_sesion(s["id"])], 0)
         piso = list(await sdb.scalars(select(Evento.tipo).where(Evento.canal.like("piso:%")).order_by(Evento.id)))
     assert [e.sesion_version for e in eventos] == [1, 2]
-    assert [len(e.payload["comensales"]) for e in eventos] == [1, 2]
+    assert [e.payload for e in eventos] == [{"version": 1}, {"version": 2}]
     assert piso == ["sesion.abierta", "sesion.actualizada"]
 
 
@@ -160,10 +161,11 @@ async def test_stream_reenvia_desde_last_event_id(app, datos):
     canal = [tiempo_real.canal_sesion(s["id"])]
     async with db.fabrica()() as sdb:
         primero = (await tiempo_real.eventos_desde(sdb, canal, 0))[0].id
-    gen = tiempo_real.stream(db.fabrica(), canal, primero)
+    gen = sesiones.stream_de_mesa(db.fabrica(), uuid.UUID(s["id"]), datos["restaurante"].id, primero)
+    assert "event: listo" in await asyncio.wait_for(gen.__anext__(), timeout=2)
     trozo = await asyncio.wait_for(gen.__anext__(), timeout=2)
     await gen.aclose()
-    assert trozo.startswith(f"id: {primero + 1}") or "event: sesion.snapshot" in trozo
+    assert trozo.startswith(f"id: {primero + 2}\nevent: sesion.snapshot")  # en medio va el del piso
     assert '"Beto"' in trozo
 
 

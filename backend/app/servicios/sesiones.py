@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hmac
 import uuid
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -23,6 +24,7 @@ COLORES = ("#E4572E", "#17BEBB", "#FFC914", "#76B041", "#9C6ADE", "#F28AB2", "#2
 ACTIVAS = ("por_autorizar", "abierta", "cuenta_pedida")
 CODIGO_FALLOS_MAX = 5
 CODIGO_BLOQUEO = timedelta(minutes=10)
+REABRIR_MAX = timedelta(minutes=30)
 
 
 class ErrorSesion(Exception):
@@ -98,25 +100,65 @@ def auditar(db: AsyncSession, sesion: SesionMesa, actor: Actor, accion: str, ant
 
 
 async def snapshot(db: AsyncSession, sesion: SesionMesa, para_staff: bool = False, yo: uuid.UUID | None = None) -> dict[str, Any]:
-    mesa = await db.get(Mesa, sesion.mesa_id)
-    comensales = await db.scalars(select(Comensal).where(Comensal.sesion_id == sesion.id).order_by(Comensal.unido_en, Comensal.id))
-    datos: dict[str, Any] = {
-        "id": str(sesion.id),
-        "mesa": {"id": str(mesa.id), "numero": mesa.numero},
-        "estado": sesion.estado,
-        "version": sesion.version,
-        "comensales": [
-            {"id": str(c.id), "alias": c.alias, "color": c.color, "sin_telefono": c.sin_telefono} for c in comensales
-        ],
-        "yo": str(yo) if yo else None,
-        **await consumo.detalle(db, sesion.id),
-    }
-    # Quien ya está en la mesa lo ve para invitar a los demás; si no se pide, no hace falta mostrarlo.
-    if para_staff or (await db.get(Restaurante, sesion.restaurante_id)).pide_codigo_sesion:
-        datos["codigo_corto"] = sesion.codigo_corto
-    if para_staff:
-        datos["codigo_bloqueado"] = codigo_bloqueado(sesion)
-    return datos
+    return (await snapshots(db, [sesion], para_staff, yo))[sesion.id]
+
+
+async def snapshots(db: AsyncSession, sesiones: list[SesionMesa], para_staff: bool = False, yo: uuid.UUID | None = None) -> dict[uuid.UUID, dict[str, Any]]:
+    """El estado completo de varias mesas, con las mismas consultas que para una."""
+    if not sesiones:
+        return {}
+    ids = [s.id for s in sesiones]
+    mesas = {m.id: m for m in await db.scalars(select(Mesa).where(Mesa.id.in_([s.mesa_id for s in sesiones])))}
+    comensales: dict[uuid.UUID, list[dict[str, Any]]] = defaultdict(list)
+    for c in await db.scalars(select(Comensal).where(Comensal.sesion_id.in_(ids)).order_by(Comensal.unido_en, Comensal.id)):
+        comensales[c.sesion_id].append({"id": str(c.id), "alias": c.alias, "color": c.color, "sin_telefono": c.sin_telefono})
+    detalles = await consumo.detalles(db, ids)
+    resultado = {}
+    for s in sesiones:
+        mesa = mesas[s.mesa_id]
+        datos: dict[str, Any] = {
+            "id": str(s.id),
+            "mesa": {"id": str(mesa.id), "numero": mesa.numero},
+            "estado": s.estado,
+            "version": s.version,
+            "comensales": comensales[s.id],
+            "yo": str(yo) if yo else None,
+            **detalles[s.id],
+        }
+        # Quien ya está en la mesa lo ve para invitar a los demás; si no se pide, no hace falta mostrarlo.
+        if para_staff or (await db.get(Restaurante, s.restaurante_id)).pide_codigo_sesion:
+            datos["codigo_corto"] = s.codigo_corto
+        if para_staff:
+            datos["codigo_bloqueado"] = codigo_bloqueado(s)
+        resultado[s.id] = datos
+    return resultado
+
+
+def stream_de_mesa(fabrica, sesion_id: uuid.UUID, restaurante_id: uuid.UUID, desde: int | None, yo: uuid.UUID | None = None):
+    """Lo que ve el celular del comensal: el estado de la mesa y los cambios del menú.
+
+    El evento solo dice que algo cambió; el estado se arma al entregarlo. Si se juntaron varios
+    cambios llega uno, el más reciente.
+    """
+
+    async def estado(db: AsyncSession, evento_id: int) -> str:
+        sesion = await db.get(SesionMesa, sesion_id)
+        return tiempo_real.mensaje("sesion.snapshot", await snapshot(db, sesion, yo=yo), evento_id)
+
+    async def armar(db: AsyncSession, eventos: list) -> list[str]:
+        ultimo = max((e.id for e in eventos if e.tipo == "sesion.snapshot"), default=None)
+        return [
+            await estado(db, e.id) if e.id == ultimo else tiempo_real.mensaje(e.tipo, e.payload, e.id)
+            for e in eventos
+            if e.tipo != "sesion.snapshot" or e.id == ultimo
+        ]
+
+    async def vigente(db: AsyncSession) -> bool:
+        cerrada_en = await db.scalar(select(SesionMesa.cerrada_en).where(SesionMesa.id == sesion_id))
+        return cerrada_en is None or datetime.now(timezone.utc) - cerrada_en <= REABRIR_MAX
+
+    canales = [tiempo_real.canal_sesion(sesion_id), tiempo_real.canal_menu(restaurante_id)]
+    return tiempo_real.stream(fabrica, canales, desde, armar=armar, inicial=estado, vigente=vigente)
 
 
 def codigo_bloqueado(sesion: SesionMesa) -> bool:
@@ -171,18 +213,19 @@ async def minutos_sin_movimiento(db: AsyncSession, ids: list[uuid.UUID]) -> dict
     return {i: int(segundos // 60) for i, segundos in filas}
 
 
-async def cambio(db: AsyncSession, sesion: SesionMesa, tipo_piso: str = "sesion.actualizada") -> None:
-    """Sube la versión y avisa a la mesa (snapshot sin datos de staff) y al piso."""
+async def cambio(db: AsyncSession, sesion: SesionMesa, tipo_piso: str = "sesion.actualizada", mesa_anterior: uuid.UUID | None = None) -> None:
+    """Sube la versión y avisa a la mesa y al piso. Quien recibe el aviso lee el estado actual."""
     sesion.version += 1
     await db.flush()
-    publico = await snapshot(db, sesion)
-    tiempo_real.publicar(db, sesion.restaurante_id, tiempo_real.canal_sesion(sesion.id), "sesion.snapshot", publico, sesion.version)
+    tiempo_real.publicar(
+        db, sesion.restaurante_id, tiempo_real.canal_sesion(sesion.id), "sesion.snapshot", {"version": sesion.version}, sesion.version
+    )
     tiempo_real.publicar(
         db,
         sesion.restaurante_id,
         tiempo_real.canal_piso(sesion.restaurante_id),
         tipo_piso,
-        {"sesion_id": str(sesion.id), "mesa_id": str(sesion.mesa_id), "estado": sesion.estado, "comensales": len(publico["comensales"])},
+        {"sesion_id": str(sesion.id), "mesas": [str(m) for m in (sesion.mesa_id, mesa_anterior) if m], "estado": sesion.estado},
         sesion.version,
     )
 
@@ -285,10 +328,11 @@ async def mover(db: AsyncSession, staff: UsuarioStaff, sesion_id: uuid.UUID, mes
         raise ErrorSesion("La sesión ya está en esa mesa", 422)
     if await sesion_activa(db, destino.id) is not None:
         raise ErrorSesion("La mesa destino está ocupada")
-    antes = {"mesa_id": str(sesion.mesa_id)}
+    anterior = sesion.mesa_id
+    antes = {"mesa_id": str(anterior)}
     sesion.mesa_id = destino.id
     auditar(db, sesion, Actor("staff", staff.id), "mover_mesa", antes, {"mesa_id": str(destino.id)})
-    await cambio(db, sesion)
+    await cambio(db, sesion, mesa_anterior=anterior)
     await db.commit()
     return sesion
 
@@ -333,9 +377,6 @@ async def cerrar(db: AsyncSession, staff: UsuarioStaff, sesion_id: uuid.UUID, mo
     await cambio(db, sesion, "sesion.cerrada")
     await db.commit()
     return sesion
-
-
-REABRIR_MAX = timedelta(minutes=30)
 
 
 async def reabrir(db: AsyncSession, staff: UsuarioStaff, sesion_id: uuid.UUID, motivo: str) -> SesionMesa:

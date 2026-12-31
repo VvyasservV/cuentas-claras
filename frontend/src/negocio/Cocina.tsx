@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { api, useEventos } from "../api";
+import { cadaTanto } from "../eventos";
+import type { Ticket } from "../impresion/escpos";
 import { imprimirTicket } from "../impresion/impresora";
-import { comanda, type TarjetaCocina } from "../impresion/tickets";
-import { Hoja, useAviso } from "../ui/comun";
+import { cancelacion, comanda, type TarjetaCocina } from "../impresion/tickets";
+import { Hoja, SinConexion, useAviso } from "../ui/comun";
 import { useNegocio } from "./contexto";
 
 type Tarjeta = TarjetaCocina & { estado: "nuevo" | "preparando" | "listo"; sesion_id: string };
@@ -21,37 +23,74 @@ export default function Cocina() {
   const [tarjetas, setTarjetas] = useState<Tarjeta[]>([]);
   const [ahora, setAhora] = useState(Date.now());
   const [agotados, setAgotados] = useState(false);
-  const yaImpresas = useRef(new Set<string>());
+  const vistas = useRef<Set<string> | null>(null); // null hasta la primera carga
+  const cambios = useRef(0);
+  const cola = useRef<Promise<void>>(Promise.resolve());
 
-  const cargar = async () => setTarjetas(await api<Tarjeta[]>("/api/cocina/rondas"));
-  useEffect(() => {
-    cargar();
-    const t = setInterval(() => setAhora(Date.now()), 15000);
-    return () => clearInterval(t);
-  }, []);
-
-  const imprimir = async (t: TarjetaCocina) => {
+  const enPapel = async (ticket: Ticket) => {
     try {
-      await imprimirTicket(comanda(t, config.impresion, config.marca.textos.palabra_mesa), config.impresion.ancho_mm);
+      await imprimirTicket(ticket, config.impresion.ancho_mm);
     } catch (e) {
       aviso(e instanceof Error ? e.message : "No se pudo imprimir", true);
     }
   };
+  const imprimir = (t: TarjetaCocina) => enPapel(comanda(t, config.impresion, config.marca.textos.palabra_mesa));
+  // Solo si hay impresora directa: con el diálogo del navegador sería una ventana por pedido.
+  const imprimeSola = config.impresion.comanda_automatica && impresora.conectada && impresora.metodo !== "navegador";
 
-  useEventos("/api/cocina/eventos", (tipo, datos) => {
+  /** Suena e imprime una vez por ronda, llegue por aviso o al recargar después de un corte. */
+  const llego = (t: Tarjeta) => {
+    if (vistas.current?.has(t.id)) return;
+    vistas.current?.add(t.id);
+    sonar();
+    if (imprimeSola) imprimir(t);
+  };
+  const cargar = () =>
+    (cola.current = cola.current.then(async () => {
+      try {
+        // Si algo cambió mientras se leía, la respuesta puede venir atrasada: se lee otra vez.
+        for (let intento = 0; intento < 3; intento++) {
+          const antes = cambios.current;
+          const todas = await api<Tarjeta[]>("/api/cocina/rondas");
+          if (antes !== cambios.current && intento < 2) continue;
+          setTarjetas(todas);
+          if (vistas.current) todas.filter((t) => t.estado === "nuevo").forEach(llego);
+          vistas.current = new Set([...(vistas.current ?? []), ...todas.map((t) => t.id)]);
+          return;
+        }
+      } catch {
+        /* la franja de conexión ya lo dice; se vuelve a intentar solo */
+      }
+    }));
+  useEffect(() => {
+    cargar();
+    const t = setInterval(() => setAhora(Date.now()), 15000);
+    const dejar = cadaTanto(60000, cargar);
+    return () => {
+      clearInterval(t);
+      dejar();
+    };
+  }, []);
+
+  const conectado = useEventos("/api/cocina/eventos", (tipo, datos) => {
+    cambios.current++;
     if (tipo === "ronda.nueva") {
       setTarjetas((ts) => [...ts.filter((t) => t.id !== datos.id), datos]);
-      sonar();
-      // Solo imprime solo si hay impresora directa: con el diálogo del navegador sería un popup por pedido.
-      if (config.impresion.comanda_automatica && impresora.conectada && impresora.metodo !== "navegador" && !yaImpresas.current.has(datos.id)) {
-        yaImpresas.current.add(datos.id);
-        imprimir(datos);
-      }
+      llego(datos);
     }
     if (tipo === "ronda.actualizada") {
       setTarjetas((ts) => ts.map((t) => (t.id === datos.id ? { ...t, estado: datos.estado } : t)).filter((t) => t.estado !== ("entregado" as string)));
     }
-  });
+    if (tipo === "item.cancelado") {
+      const t = tarjetas.find((x) => x.id === datos.ronda_id);
+      const i = t?.items.find((x) => x.id === datos.item_id);
+      if (!t || !i || i.cancelado) return;
+      setTarjetas((ts) => ts.map((x) => (x.id === t.id ? { ...x, items: x.items.map((y) => (y.id === i.id ? { ...y, cancelado: true } : y)) } : x)));
+      sonar(440);
+      aviso(`Cancelado: ${i.cantidad}× ${i.nombre}, ${config.marca.textos.palabra_mesa.toLowerCase()} ${t.mesa}`, true);
+      if (imprimeSola) enPapel(cancelacion(t, i, config.impresion, config.marca.textos.palabra_mesa));
+    }
+  }, cargar);
 
   const mover = async (t: Tarjeta, estado: string) => {
     try {
@@ -64,10 +103,11 @@ export default function Cocina() {
 
   return (
     <div className="kds">
+      <SinConexion conectado={conectado} />
       <header className="kds-encabezado">
         <div>
           <h1 className="display">Cocina</h1>
-          <span className="suave pequeno">{tarjetas.length} {tarjetas.length === 1 ? "ronda activa" : "rondas activas"} · se actualiza solo</span>
+          <span className="suave pequeno">{tarjetas.length} {tarjetas.length === 1 ? "ronda activa" : "rondas activas"}</span>
         </div>
         <div className="fila" style={{ gap: 8 }}>
           <button className="btn btn-contorno btn-chico" onClick={() => setAgotados(true)}>Agotados</button>
@@ -158,12 +198,12 @@ function Agotados({ abierta, cerrar }: { abierta: boolean; cerrar: () => void })
   );
 }
 
-function sonar() {
+function sonar(tono = 880) {
   try {
     const ctx = new AudioContext();
     const o = ctx.createOscillator();
     const g = ctx.createGain();
-    o.frequency.value = 880;
+    o.frequency.value = tono;
     g.gain.setValueAtTime(0.0001, ctx.currentTime);
     g.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + 0.02);
     g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.5);

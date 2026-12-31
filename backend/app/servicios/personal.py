@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import seguridad
 from app.modelos import Auditoria, Restaurante, SesionStaff, UsuarioStaff
+from app.servicios import tiempo_real
 from app.servicios.sesiones import ErrorSesion
 
 CLAVE_MIN = 10
@@ -78,13 +79,21 @@ def sigue_vigente(sesion_id: str | None) -> Callable[[AsyncSession], Awaitable[b
     return revisar
 
 
+def canales(staff_id: uuid.UUID, *otros: str) -> list[str]:
+    """Los canales de una pantalla del personal, más uno que suena si se cierra alguna de sus sesiones."""
+    return [*otros, f"personal:{staff_id}"]
+
+
 async def cerrar_sesion(db: AsyncSession, sesion_id: str | None) -> None:
     if sesion_id:
-        await db.execute(delete(SesionStaff).where(SesionStaff.id == uuid.UUID(sesion_id)))
+        de = await db.scalar(delete(SesionStaff).where(SesionStaff.id == uuid.UUID(sesion_id)).returning(SesionStaff.staff_id))
+        if de:
+            await tiempo_real.tocar_al_confirmar(db, *canales(de))
 
 
 async def cerrar_todas(db: AsyncSession, staff_id: uuid.UUID) -> None:
     await db.execute(delete(SesionStaff).where(SesionStaff.staff_id == staff_id))
+    await tiempo_real.tocar_al_confirmar(db, *canales(staff_id))
 
 
 # --- cuentas (solo el dueño) -----------------------------------------------------------------------

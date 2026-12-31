@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 
 from pathlib import Path
 
@@ -12,7 +12,7 @@ from sqlalchemy import text
 from app import config as cfg_mod, db
 from app.cabeceras import Cabeceras
 from app.rutas import auth, cliente, cocina, imagenes, mesero, panel, personal, webhooks
-from app.servicios import conciliacion
+from app.servicios import conciliacion, tiempo_real
 from app.servicios.cobros import fabrica_pey
 from app.servicios.sesiones import ErrorSesion
 
@@ -24,12 +24,15 @@ def crear_app(config: cfg_mod.Config | None = None) -> FastAPI:
     @asynccontextmanager
     async def vida(app: FastAPI):
         db.iniciar(config.database_url, config.db_schema)
-        barrido = asyncio.create_task(conciliacion.ciclo_barrido(db.fabrica, app.state.pey_de, config.barrido_s)) if config.barrido_s > 0 else None
+        fondo = [asyncio.create_task(tiempo_real.ciclo_limpieza(db.fabrica))]
+        if config.barrido_s > 0:
+            fondo.append(asyncio.create_task(conciliacion.ciclo_barrido(db.fabrica, app.state.pey_de, config.barrido_s)))
+        if config.tiempo_real != "sondeo":
+            fondo.append(asyncio.create_task(tiempo_real.escuchar_avisos(db.conexion_avisos)))
         yield
-        if barrido:
-            barrido.cancel()
-            with suppress(asyncio.CancelledError):
-                await barrido
+        for tarea in fondo:
+            tarea.cancel()
+        await asyncio.gather(*fondo, return_exceptions=True)
         await db.cerrar()
 
     # La documentación de la API solo se sirve en desarrollo (sin https).

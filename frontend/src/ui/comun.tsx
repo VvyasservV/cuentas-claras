@@ -52,6 +52,16 @@ export function ProveedorAvisos({ children }: { children: ReactNode }) {
   );
 }
 
+/** Franja que aparece solo mientras la pantalla no recibe cambios. */
+export function SinConexion({ conectado }: { conectado: boolean }) {
+  if (conectado) return null;
+  return (
+    <div className="sin-conexion" role="alert">
+      Sin conexión. Lo que ves puede estar atrasado; reintentando…
+    </div>
+  );
+}
+
 export function Hoja({ abierta, cerrar, children, titulo }: { abierta: boolean; cerrar: () => void; children: ReactNode; titulo: string }) {
   if (!abierta) return null;
   return (

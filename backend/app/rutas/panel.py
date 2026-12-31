@@ -18,7 +18,6 @@ from app.db import sesion_db
 from app.dependencias import con_rol, staff_actual
 from app.modelos import Auditoria, Categoria, Mesa, Pago, Platillo, Restaurante, UsuarioStaff
 from app.servicios import conciliacion, marca as marcas, pagos, tiempo_real
-from app.servicios.pedidos import canal_menu
 
 router = APIRouter(prefix="/api/panel", tags=["panel"])
 dueno = con_rol("dueno")
@@ -65,7 +64,7 @@ async def guardar_marca(datos: marcas.Marca, staff: UsuarioStaff = Depends(dueno
     antes = r.marca
     r.marca = datos.model_dump(mode="json")
     _auditar(db, staff, "marca.actualizar", antes, r.marca)
-    tiempo_real.publicar(db, r.id, canal_menu(r.id), "menu.marca", datos.publica())
+    tiempo_real.publicar(db, r.id, tiempo_real.canal_menu(r.id), "menu.marca", datos.publica())
     await db.commit()
     return datos.publica()
 
@@ -226,7 +225,7 @@ async def editar_platillo(platillo_id: uuid.UUID, datos: EditarPlatillo, staff: 
     if antes:
         # Los items ya pedidos guardan su precio; cambiarlo aquí solo afecta pedidos nuevos.
         _auditar(db, staff, "platillo.precio", antes, {"precio_centavos": p.precio_centavos, "platillo_id": str(p.id)})
-    tiempo_real.publicar(db, staff.restaurante_id, canal_menu(staff.restaurante_id), "menu.actualizado", {"platillo_id": str(p.id)})
+    tiempo_real.publicar(db, staff.restaurante_id, tiempo_real.canal_menu(staff.restaurante_id), "menu.actualizado", {"platillo_id": str(p.id)})
     await db.commit()
     return _platillo(p)
 

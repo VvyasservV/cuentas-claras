@@ -34,6 +34,9 @@ class Config:
     # Cabecera donde el proxy pone la IP del visitante (CF-Connecting-IP detrás de Cloudflare). Solo si
     # toda petición pasa por ese proxy: si no, cualquiera la escribe. Vacía = la IP de la conexión.
     cabecera_ip: str = field(default_factory=lambda: os.environ.get("CABECERA_IP", ""))
+    # "avisos": Postgres despierta a las pantallas (LISTEN/NOTIFY). "sondeo": preguntan cada segundo;
+    # hace falta si la conexión pasa por un pooler que no conserva la sesión, como pgbouncer.
+    tiempo_real: str = field(default_factory=lambda: os.environ.get("TIEMPO_REAL", "avisos"))
     cobro_expiracion_s: int = field(default_factory=lambda: int(os.environ.get("COBRO_EXPIRACION_S", "600")))
 
     def validar(self) -> None:

@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, Header, Request
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import db as base
 from app.db import sesion_db
-from app.dependencias import con_rol
+from app.dependencias import con_rol, desde_evento, respuesta_sse
 from app.modelos import UsuarioStaff
 from app.servicios import pedidos, personal, tiempo_real
 
@@ -62,15 +61,9 @@ async def eventos(
     request: Request,
     staff: UsuarioStaff = Depends(cocina),
     db: AsyncSession = Depends(sesion_db),
-    last_event_id: int | None = Header(default=None),
+    desde: int | None = Depends(desde_evento),
 ):
     # La sesión con la que se validó al personal quedaría abierta mientras viva el stream.
     await db.close()
-    return StreamingResponse(
-        tiempo_real.stream(
-            base.fabrica(), [pedidos.canal_cocina(staff.restaurante_id), pedidos.canal_menu(staff.restaurante_id)], last_event_id,
-            vigente=personal.sigue_vigente(request.state.sesion_staff),
-        ),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-    )
+    canales = personal.canales(staff.id, tiempo_real.canal_cocina(staff.restaurante_id), tiempo_real.canal_menu(staff.restaurante_id))
+    return respuesta_sse(tiempo_real.stream(base.fabrica(), canales, desde, vigente=personal.sigue_vigente(request.state.sesion_staff)))

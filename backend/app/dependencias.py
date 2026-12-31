@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 
-from fastapi import Cookie, Depends, HTTPException, Request
+from fastapi import Cookie, Depends, Header, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import seguridad
@@ -18,6 +19,15 @@ def config(request: Request):
 def ip_de(request: Request) -> str:
     cabecera = config(request).cabecera_ip
     return (request.headers.get(cabecera) if cabecera else None) or (request.client.host if request.client else "")
+
+
+def desde_evento(last_event_id: int | None = Header(default=None), desde: int | None = Query(default=None, ge=0)) -> int | None:
+    """EventSource manda Last-Event-ID al reconectar solo; `desde` sirve cuando la pantalla abre otro."""
+    return desde if last_event_id is None else last_event_id
+
+
+def respuesta_sse(eventos: AsyncIterator[str]) -> StreamingResponse:
+    return StreamingResponse(eventos, media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 async def staff_actual(
