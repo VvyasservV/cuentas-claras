@@ -5,7 +5,15 @@ import type { Impresion } from "../impresion/tickets";
 import { completar, type Marca } from "../tema";
 
 export type Yo = { id: string; nombre: string; rol: "dueno" | "mesero" | "cocina"; restaurante_id: string };
-export type Config = { restaurante: { nombre: string; slug: string }; marca: Marca; impresion: Impresion; ajustes: Record<string, unknown> };
+export type Ajustes = {
+  apertura_sesion: "mesero" | "cliente" | "cliente_autorizado";
+  pide_codigo_sesion: boolean;
+  comensal_puede_enviar: boolean;
+  dividir_por_acuerdo: boolean;
+  mesa_autonoma: boolean;
+  max_unidades_ronda: number | null;
+};
+export type Config = { restaurante: { nombre: string; slug: string }; marca: Marca; impresion: Impresion; ajustes: Ajustes };
 
 type Ctx = {
   yo: Yo;

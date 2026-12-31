@@ -189,3 +189,17 @@ async def test_agregar_ya_compartido_en_una_llamada(app, datos, menu):
         assert r.status_code == 201, r.text
         item = r.json()["carrito"][0]
         assert sorted(p["monto_centavos"] for p in item["porciones"]) == [4500, 4500]
+
+
+async def test_cocina_quita_una_ronda_cancelada_completa(app, datos, menu, mesero, cocina):
+    async with cliente(app) as ana:
+        s = await unir(ana, datos, "Ana")
+        await ana.post(f"/api/sesiones/{s['id']}/items", json={"platillo_id": menu["pizza"]})
+        snap = (await ana.get(f"/api/sesiones/{s['id']}")).json()
+        snap = (await ana.post(f"/api/sesiones/{s['id']}/rondas", headers={"If-Match": str(snap["version"])})).json()
+    ronda = snap["rondas"][0]
+    ruta = f"/api/cocina/rondas/{ronda['id']}"
+    assert (await cocina.patch(ruta, json={"estado": "entregado"})).status_code == 409
+    await mesero.post(f"/api/mesero/items/{ronda['items'][0]['id']}/cancelar", json={"motivo": "se fueron"})
+    assert (await cocina.patch(ruta, json={"estado": "entregado"})).status_code == 200
+    assert (await cocina.get("/api/cocina/rondas")).json() == []

@@ -56,8 +56,8 @@ def _de_b64(texto: str) -> bytes:
     return base64.urlsafe_b64decode(texto + "=" * (-len(texto) % 4))
 
 
-def firmar_staff(staff_id: str, secret_key: str, horas: int) -> str:
-    cuerpo = _b64(json.dumps({"uid": staff_id, "exp": int(time.time()) + horas * 3600}).encode())
+def firmar_staff(sesion_id: str, secret_key: str, horas: int) -> str:
+    cuerpo = _b64(json.dumps({"sid": sesion_id, "exp": int(time.time()) + horas * 3600}).encode())
     firma = _b64(hmac.new(secret_key.encode(), cuerpo.encode(), hashlib.sha256).digest())
     return f"{cuerpo}.{firma}"
 
@@ -76,4 +76,4 @@ def leer_staff(valor: str, secret_key: str) -> str | None:
         return None
     if datos.get("exp", 0) < time.time():
         return None
-    return datos.get("uid")
+    return datos.get("sid")

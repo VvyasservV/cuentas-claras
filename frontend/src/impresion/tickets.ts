@@ -6,7 +6,6 @@ export type Impresion = {
   columnas: number;
   comanda_automatica: boolean;
   copias_comanda: number;
-  imprimir_cuenta_al_pedirla: boolean;
   encabezado: string;
   pie: string;
   rfc: string;
@@ -60,6 +59,18 @@ export function comanda(t: TarjetaCocina, cfg: Impresion, palabraMesa = "Mesa"):
     tk.separador("=").alinear("centro").renglon(`#${t.id.slice(0, 8)}`.padStart(mitad)).avanzar(2);
     if (cfg.cortar_papel) tk.cortar();
   }
+  return tk;
+}
+
+/** Aviso para cocina de algo que ya no se prepara. */
+export function cancelacion(t: TarjetaCocina, i: TarjetaCocina["items"][number], cfg: Impresion, palabraMesa = "Mesa"): Ticket {
+  const tk = new Ticket(cfg.columnas);
+  tk.alinear("centro").tamano(2).negritas(true).renglon("CANCELADO").renglon(`${palabraMesa} ${t.mesa}`.toUpperCase()).tamano(1).negritas(false);
+  tk.renglon(`Ronda ${t.numero} · ${hora(new Date())}`).alinear("izq").separador("=");
+  tk.tamano(1, 2).negritas(true).columnas2(`${i.cantidad}x ${i.nombre}`, "", cfg.columnas).negritas(false).tamano(1);
+  if (i.notas) tk.parrafo(`  > ${i.notas}`);
+  tk.separador("=").avanzar(2);
+  if (cfg.cortar_papel) tk.cortar();
   return tk;
 }
 

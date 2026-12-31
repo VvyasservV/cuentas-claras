@@ -6,17 +6,16 @@ import uuid
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Header, Request, Response
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import db as base
 from app.db import sesion_db
-from app.dependencias import con_rol
+from app.dependencias import con_rol, desde_evento, respuesta_sse
 from app.modelos import Mesa, Pago, SesionMesa, UsuarioStaff
-from app.servicios import cobros, pagos, pedidos, sesiones, tiempo_real
+from app.servicios import cobros, division, pagos, pedidos, personal, sesiones, tiempo_real
 
 router = APIRouter(prefix="/api/mesero", tags=["mesero"])
 mesero = con_rol("mesero", "dueno")
@@ -53,13 +52,17 @@ class CobroManual(BaseModel):
     opcion: Literal["mis_platillos", "dividir", "toda_la_cuenta", "otra_cantidad"]
     pagador_id: uuid.UUID
     beneficiario_id: uuid.UUID | None = None
-    monto: int | None = Field(default=None, gt=0)
+    monto: int | None = Field(default=None, gt=0, le=pagos.MONTO_MAX)
     personas: int | None = Field(default=None, ge=1, le=50)
     propina_porcentaje: int | None = Field(default=None, ge=0, le=100)
-    propina_monto: int | None = Field(default=None, ge=0)
+    propina_monto: int | None = Field(default=None, ge=0, le=pagos.MONTO_MAX)
     referencia: str | None = Field(default=None, max_length=80)
     # Lo genera la pantalla del mesero una vez por cobro: si el botón se aprieta dos veces, no duplica.
     operacion_id: str = Field(min_length=8, max_length=80)
+
+
+class Dividir(BaseModel):
+    personas: int = Field(ge=1, le=50)
 
 
 class Cerrar(BaseModel):
@@ -67,26 +70,30 @@ class Cerrar(BaseModel):
 
 
 @router.get("/mesas")
-async def mesas(staff: UsuarioStaff = Depends(mesero), db: AsyncSession = Depends(sesion_db)):
-    filas = (
-        await db.execute(
-            select(Mesa, SesionMesa)
-            .outerjoin(SesionMesa, (SesionMesa.mesa_id == Mesa.id) & SesionMesa.estado.in_(sesiones.ACTIVAS))
-            .where(Mesa.restaurante_id == staff.restaurante_id, Mesa.activa.is_(True))
-            .order_by(Mesa.numero)
-        )
-    ).all()
-    resultado = []
-    for mesa, sesion in filas:
-        resultado.append(
-            {
-                "id": str(mesa.id),
-                "numero": mesa.numero,
-                "estado": sesion.estado if sesion else "libre",
-                "sesion": await sesiones.snapshot(db, sesion, para_staff=True) if sesion else None,
-            }
-        )
-    return resultado
+async def mesas(mesa: list[uuid.UUID] = Query(default=[]), staff: UsuarioStaff = Depends(mesero), db: AsyncSession = Depends(sesion_db)):
+    """Todo el piso, o solo las mesas que se pidan. Mismas consultas con una mesa que con veinte."""
+    consulta = (
+        select(Mesa, SesionMesa)
+        .outerjoin(SesionMesa, (SesionMesa.mesa_id == Mesa.id) & SesionMesa.estado.in_(sesiones.ACTIVAS))
+        .where(Mesa.restaurante_id == staff.restaurante_id, Mesa.activa.is_(True))
+        .order_by(Mesa.numero)
+    )
+    if mesa:
+        consulta = consulta.where(Mesa.id.in_(mesa))
+    filas = (await db.execute(consulta)).all()
+    abiertas = [s for _, s in filas if s]
+    quietas = await sesiones.minutos_sin_movimiento(db, [s.id for s in abiertas])
+    estados = await sesiones.snapshots(db, abiertas, para_staff=True)
+    return [
+        {
+            "id": str(m.id),
+            "numero": m.numero,
+            "estado": s.estado if s else "libre",
+            "minutos_sin_movimiento": quietas.get(s.id) if s else None,
+            "sesion": estados[s.id] if s else None,
+        }
+        for m, s in filas
+    ]
 
 
 @router.post("/mesas/{mesa_id}/abrir")
@@ -107,6 +114,12 @@ async def ver(sesion_id: uuid.UUID, staff: UsuarioStaff = Depends(mesero), db: A
 async def comensal(sesion_id: uuid.UUID, datos: NuevoComensal, staff: UsuarioStaff = Depends(mesero), db: AsyncSession = Depends(sesion_db)):
     c = await sesiones.comensal_sin_telefono(db, staff, sesion_id, datos.alias)
     return {"id": str(c.id), "alias": c.alias, "color": c.color, "sin_telefono": True}
+
+
+@router.post("/sesiones/{sesion_id}/codigo")
+async def nuevo_codigo(sesion_id: uuid.UUID, staff: UsuarioStaff = Depends(mesero), db: AsyncSession = Depends(sesion_db)):
+    """Código nuevo para unirse; también quita el bloqueo por intentos fallidos."""
+    return await sesiones.snapshot(db, await sesiones.nuevo_codigo(db, staff, sesion_id), para_staff=True)
 
 
 @router.post("/sesiones/{sesion_id}/mover")
@@ -178,7 +191,13 @@ async def cobrar(sesion_id: uuid.UUID, datos: CobroManual, response: Response, s
     else:
         response.status_code = 200
     await db.commit()
-    return {"pago": pagos.resumen(pago), "sesion": await _snapshot(db, sesion_id)}
+    return {"nuevo": nuevo, "pago": pagos.resumen(pago), "sesion": await _snapshot(db, sesion_id)}
+
+
+@router.post("/sesiones/{sesion_id}/division")
+async def acordar_division(sesion_id: uuid.UUID, datos: Dividir, staff: UsuarioStaff = Depends(mesero), db: AsyncSession = Depends(sesion_db)):
+    await division.acordar(db, sesion_id, datos.personas, sesiones.Actor("staff", staff.id), staff.restaurante_id)
+    return await _snapshot(db, sesion_id)
 
 
 @router.post("/pagos/{pago_id}/cancelar")
@@ -205,9 +224,13 @@ async def cancelar(item_id: uuid.UUID, datos: Cancelar, staff: UsuarioStaff = De
 
 
 @router.get("/eventos")
-async def eventos(staff: UsuarioStaff = Depends(mesero), last_event_id: int | None = Header(default=None)):
-    return StreamingResponse(
-        tiempo_real.stream(base.fabrica(), [tiempo_real.canal_piso(staff.restaurante_id)], last_event_id),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-    )
+async def eventos(
+    request: Request,
+    staff: UsuarioStaff = Depends(mesero),
+    db: AsyncSession = Depends(sesion_db),
+    desde: int | None = Depends(desde_evento),
+):
+    # La sesión con la que se validó al personal quedaría abierta mientras viva el stream.
+    await db.close()
+    canales = personal.canales(staff.id, tiempo_real.canal_piso(staff.restaurante_id))
+    return respuesta_sse(tiempo_real.stream(base.fabrica(), canales, desde, vigente=personal.sigue_vigente(request.state.sesion_staff)))

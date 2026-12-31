@@ -7,7 +7,6 @@ const cfg: Impresion = {
   columnas: 32,
   comanda_automatica: true,
   copias_comanda: 1,
-  imprimir_cuenta_al_pedirla: false,
   encabezado: "",
   pie: "Gracias",
   rfc: "",

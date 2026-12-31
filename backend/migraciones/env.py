@@ -29,6 +29,17 @@ if ESQUEMA and not ESQUEMA.replace("_", "").isalnum():
     raise RuntimeError("DB_SCHEMA solo admite letras, números y _")
 
 
+# Un solo servidor migra a la vez; los demás esperan y no encuentran nada pendiente.
+CANDADO = 7_240_112
+# Columnas que el código ya no usa. Se borran en la versión siguiente, cuando ya no quede corriendo
+# ninguna que las lea (docs/decisiones/0006).
+POR_BORRAR = {("restaurante", "modo_cocina")}
+
+
+def _comparar(objeto, nombre, tipo, reflejado, _) -> bool:
+    return not (tipo == "column" and reflejado and (objeto.table.name, nombre) in POR_BORRAR)
+
+
 def run_migrations_offline() -> None:
     context.configure(url=_url(), target_metadata=Base.metadata, literal_binds=True, compare_type=True)
     with context.begin_transaction():
@@ -38,11 +49,12 @@ def run_migrations_offline() -> None:
 def run_migrations_online() -> None:
     opciones = {"connect_args": {"options": f"-csearch_path={ESQUEMA}"}} if ESQUEMA else {}
     engine = create_engine(_url(), poolclass=pool.NullPool, **opciones)
-    if ESQUEMA:
-        with engine.begin() as c:
-            c.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{ESQUEMA}"'))
     with engine.connect() as conexion:
-        context.configure(connection=conexion, target_metadata=Base.metadata, compare_type=True)
+        conexion.execute(text("SELECT pg_advisory_lock(:k)"), {"k": CANDADO})  # se suelta al cerrar la conexión
+        if ESQUEMA:
+            conexion.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{ESQUEMA}"'))
+        conexion.commit()
+        context.configure(connection=conexion, target_metadata=Base.metadata, compare_type=True, include_object=_comparar)
         with context.begin_transaction():
             context.run_migrations()
 

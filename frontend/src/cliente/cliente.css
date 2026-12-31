@@ -8,7 +8,7 @@
 .titulo-xl { font-size: clamp(40px, 11vw, 52px); }
 .titulo-l { font-size: clamp(34px, 9vw, 42px); }
 .titulo-seccion { font-size: 28px; margin: 6px 0 12px; }
-.tachado { text-decoration: line-through; opacity: 0.5; }
+.tachado { text-decoration: line-through; color: var(--tinta-suave); }
 
 .barra-mesa { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; }
 .barra-mesa .btn-fantasma { margin-left: -12px; }
@@ -42,7 +42,7 @@
 
 .contador { display: inline-flex; align-items: center; gap: 14px; }
 .contador.chico { gap: 10px; margin-top: 6px; }
-.contador.chico .btn-redondo { width: 32px; height: 32px; min-height: 32px; font-size: 17px; border-width: 1px; }
+.contador.chico .btn-redondo { font-size: 18px; border-width: 1px; }
 .contador .mono { min-width: 18px; text-align: center; }
 .chip-persona { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px 6px 6px; }
 .chip-persona .avatar { border: 0; }
@@ -51,14 +51,25 @@
 .item-carrito { padding: 12px 0; border-bottom: 1px solid var(--linea); }
 .lista-items .total { padding: 14px 0 10px; }
 
-.opcion-pago {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer;
-  background: var(--superficie); border: 1.5px solid var(--linea); border-radius: var(--radio-tarjeta); padding: 16px;
-  transition: border-color 0.2s, box-shadow 0.2s;
-}
+.grupo { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.grupo legend, .leyenda { padding: 0; font-size: 14px; font-weight: 600; color: var(--tinta-suave); }
+.grupo legend { margin-bottom: 10px; }
+.opcion-pago { background: var(--superficie); border: 1.5px solid var(--linea); border-radius: var(--radio-tarjeta); transition: border-color 0.2s, box-shadow 0.2s; }
+.opcion-pago label:not(.campo) { display: flex; align-items: center; gap: 12px; padding: 14px 16px; min-height: 64px; cursor: pointer; }
+.opcion-pago input[type="radio"] { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--acento); }
+.opcion-texto { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.opcion-extra { display: flex; flex-direction: column; gap: 8px; padding: 0 16px 16px 48px; }
+.opcion-extra > .entrada { max-width: 200px; }
 .opcion-pago.elegida { border-color: var(--acento); box-shadow: 0 0 0 3px var(--acento-suave); }
-.opcion-pago.elegida .monto { color: var(--acento); }
-.opcion-pago .entrada { margin-top: 8px; max-width: 160px; min-height: 44px; }
+.opcion-pago.inactiva label { cursor: default; }
+.opcion-pago.inactiva b, .opcion-pago.inactiva .monto { color: var(--tinta-suave); }
+.pie-pago { position: sticky; bottom: 0; z-index: 6; margin: 0 -20px calc(-24px - env(safe-area-inset-bottom)); padding: 10px 20px calc(16px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 6px; background: var(--fondo); border-top: 1px solid var(--linea); }
+.dos-botones { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.dos-botones .btn { padding: 0 10px; }
+.recibo { width: 100%; margin: 0; display: grid; gap: 8px; }
+.recibo div { display: flex; justify-content: space-between; gap: 12px; }
+.recibo dt { color: var(--tinta-suave); }
+.recibo dd { margin: 0; font-weight: 600; text-align: right; }
 
 .qr-codi { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 22px; }
 .qr-codi img, .qr-vacio { width: min(240px, 70vw); aspect-ratio: 1; border-radius: 12px; background: #fff; padding: 10px; }
@@ -74,6 +85,19 @@
 .vacio { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 10px; text-align: center; }
 .vacio .display { font-size: 48px; }
 .cargando { margin: auto; width: 36px; height: 36px; border-radius: 99px; border: 3px solid var(--linea); border-top-color: var(--acento); animation: girar 0.8s linear infinite; }
+.vacio .btn { align-self: center; }
 @keyframes girar { to { transform: rotate(360deg); } }
 .btn-fijo { position: sticky; bottom: calc(14px + env(safe-area-inset-bottom)); z-index: 6; box-shadow: 0 14px 30px -14px color-mix(in oklab, var(--acento) 70%, transparent); }
 .qr-codi.vencido img { opacity: .25; filter: grayscale(1); }
+
+.codigo-invitar { display: block; font-weight: 400; }
+.codigo-invitar b { color: var(--tinta); letter-spacing: 0.12em; }
+
+/* Sobre una foto de fondo, el número de mesa y los títulos llevan su propia placa. */
+.con-foto .barra-mesa, .con-foto .encabezado-menu { background: var(--fondo); border-radius: var(--radio-tarjeta); padding: 10px 14px; }
+.con-foto .barra-mesa .btn-fantasma { margin-left: 0; }
+.con-foto .mesa-numero { background: var(--superficie); }
+
+/* El botón principal se ve como algo que se aprieta: borde inferior que se hunde al tocarlo. */
+.cliente .btn-primario:not(:disabled) { box-shadow: inset 0 -3px 0 rgb(0 0 0 / 18%); }
+.cliente .btn-primario:active:not(:disabled) { box-shadow: none; transform: translateY(2px); }

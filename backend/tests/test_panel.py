@@ -5,7 +5,7 @@ from conftest import cliente
 def test_marca_por_defecto_es_completa_y_legible():
     m = marcas.marca_de({})
     pub = m.publica()
-    assert pub["colores"]["acento"] == "#D9481C"
+    assert pub["colores"]["acento"] == "#C03C14"
     assert pub["familias"] == {"display": "Instrument Serif", "texto": "Figtree"}
     assert marcas.contraste(m.colores.tinta, m.colores.fondo) >= 4.5
 

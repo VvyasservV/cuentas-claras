@@ -46,6 +46,7 @@ ESTADOS_PAGO = ("creando_cobro", "pendiente", "pagado", "expirado", "fallido", "
 # Estados que todavía apartan porciones (ver servicios/consumo.py).
 ESTADOS_RESERVA = ("creando_cobro", "pendiente")
 TIPOS_SALDO = ("excedente_pago", "cancelacion", "uso", "devolucion", "ajuste")
+ESTADOS_PROPUESTA = ("pendiente", "aceptada", "rechazada", "retirada")
 ESTADOS_INCIDENCIA = ("abierta", "resuelta", "descartada")
 
 # Folios cortos y crecientes para tickets, numRef de pey (1 a 7 dígitos) y facturación futura.
@@ -60,7 +61,6 @@ def _en(col: str, valores: tuple[str, ...]) -> str:
 class Restaurante(Base):
     __tablename__ = "restaurante"
     __table_args__ = (
-        CheckConstraint(_en("modo_cocina", ("al_enviar", "al_pagar")), name="ck_restaurante_modo_cocina"),
         CheckConstraint(_en("apertura_sesion", APERTURAS), name="ck_restaurante_apertura"),
         CheckConstraint("vigencia_qr_s BETWEEN 360 AND 3600", name="ck_restaurante_vigencia_qr"),
     )
@@ -71,12 +71,23 @@ class Restaurante(Base):
     zona_horaria: Mapped[str] = mapped_column(String(60), default="America/Mexico_City")
     pey_api_key_cifrada: Mapped[str | None] = mapped_column(Text)
     pey_webhook_secret_cifrado: Mapped[str | None] = mapped_column(Text)
-    modo_cocina: Mapped[str] = mapped_column(String(20), default="al_enviar")
-    apertura_sesion: Mapped[str] = mapped_column(String(20), default="cliente")
+    # Desde cuándo pey rechaza la llave (o ya no se puede descifrar); vacío = sin problema conocido.
+    pey_llave_rechazada_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Un restaurante nuevo empieza cerrado: el mesero autoriza cada mesa y el código evita que se una
+    # cualquiera con una foto del QR. El dueño lo cambia en Panel → Acceso.
+    apertura_sesion: Mapped[str] = mapped_column(String(20), default="cliente_autorizado")
     comensal_puede_enviar: Mapped[bool] = mapped_column(Boolean, default=True)
-    pide_codigo_sesion: Mapped[bool] = mapped_column(Boolean, default=False)
+    pide_codigo_sesion: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Platillos que los comensales pueden mandar en 15 min sin el mesero; vacío = sin tope.
+    max_unidades_ronda: Mapped[int | None] = mapped_column(Integer, default=40)
+    # Apagado: cada pantalla manda su propio número de personas al dividir, como antes.
+    dividir_por_acuerdo: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    # Cada quien acepta su parte desde su celular y el mesero recibe un aviso cuando la mesa está pagada.
+    mesa_autonoma: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # pey pide al menos 360 s; 10 min por defecto (decisión del 12 dic).
     vigencia_qr_s: Mapped[int] = mapped_column(Integer, default=600, server_default="600")
+    # Ofrece mandar el cobro CoDi como notificación al banco del comensal, además del QR.
+    cobro_a_banco: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # Tema y textos del menú, y ajustes de la impresora de tickets (ver servicios/marca.py).
     marca: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
     impresion: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
@@ -95,6 +106,27 @@ class UsuarioStaff(Base):
     rol: Mapped[str] = mapped_column(String(10))
     activo: Mapped[bool] = mapped_column(Boolean, default=True)
     creado_en: Mapped[datetime] = _ahora()
+
+
+class SesionStaff(Base):
+    """Un dispositivo donde alguien del personal entró. Borrar la fila lo saca (ver servicios/personal.py)."""
+
+    __tablename__ = "sesion_staff"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    staff_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("usuario_staff.id", ondelete="CASCADE"), index=True)
+    creada_en: Mapped[datetime] = _ahora()
+    vence_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class LimiteIntentos(Base):
+    """Cuántas veces se intentó algo desde `inicio` (ver servicios/limites.py)."""
+
+    __tablename__ = "limite_intentos"
+
+    clave: Mapped[str] = mapped_column(String(64), primary_key=True)
+    inicio: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    cuenta: Mapped[int] = mapped_column(Integer)
 
 
 class Categoria(Base):
@@ -150,10 +182,14 @@ class SesionMesa(Base):
     mesa_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("mesa.id"), index=True)
     estado: Mapped[str] = mapped_column(String(20))
     codigo_corto: Mapped[str] = mapped_column(String(4))
+    codigo_fallos: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    codigo_fallos_desde: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     folio: Mapped[int] = mapped_column(BigInteger, folio_sesion, server_default=folio_sesion.next_value(), unique=True)
     version: Mapped[int] = mapped_column(Integer, default=1)
     # Llegó dinero después de cerrar: el dueño lo revisa; la mesa no se reabre sola.
     requiere_ajuste: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # Desde cuándo no falta nada por pagar; vacío otra vez si piden algo más. Solo con `mesa_autonoma`.
+    pagada_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     abierta_por_staff: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("usuario_staff.id"))
     cerrada_por_staff: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("usuario_staff.id"))
     motivo_cierre: Mapped[str | None] = mapped_column(Text)
@@ -203,6 +239,7 @@ class Item(Base):
         CheckConstraint("precio_unitario_centavos > 0", name="ck_item_precio"),
         CheckConstraint("cantidad > 0", name="ck_item_cantidad"),
         Index("ix_item_carrito", "sesion_id", postgresql_where=text("ronda_id IS NULL")),
+        Index("uq_item_cliente", "sesion_id", "cliente_item_id", unique=True),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -218,6 +255,8 @@ class Item(Base):
     cancelado: Mapped[bool] = mapped_column(Boolean, default=False)
     cancelado_por_staff: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("usuario_staff.id"))
     motivo_cancelacion: Mapped[str | None] = mapped_column(Text)
+    # Lo genera la pantalla una vez por alta: si el envío se repite, no agrega otro platillo.
+    cliente_item_id: Mapped[str | None] = mapped_column(String(80))
     creado_en: Mapped[datetime] = _ahora()
 
 
@@ -236,6 +275,57 @@ class Porcion(Base):
     comensal_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("comensal.id"), index=True)
     partes: Mapped[int] = mapped_column(Integer, default=1)
     monto_centavos: Mapped[int] = mapped_column(Integer)
+    # Quien deja de compartir conserva su fila en 0: un cobro anterior puede seguir apuntando a ella.
+    retirada: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+
+
+class PropuestaReparto(Base):
+    """Reparto que haría pagar más a otra persona: se aplica cuando todas las afectadas aceptan."""
+
+    __tablename__ = "propuesta_reparto"
+    __table_args__ = (
+        CheckConstraint(_en("estado", ESTADOS_PROPUESTA), name="ck_propuesta_estado"),
+        Index("uq_propuesta_pendiente", "item_id", unique=True, postgresql_where=text("estado = 'pendiente'")),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    sesion_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sesion_mesa.id"), index=True)
+    item_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("item.id", ondelete="CASCADE"))
+    propuesta_por: Mapped[uuid.UUID] = mapped_column(ForeignKey("comensal.id"))
+    participantes: Mapped[list] = mapped_column(JSONB)  # [{comensal_id, partes}]
+    por_aceptar: Mapped[list] = mapped_column(JSONB)  # ids de quienes faltan de aceptar
+    estado: Mapped[str] = mapped_column(String(10), default="pendiente", server_default="pendiente")
+    creada_en: Mapped[datetime] = _ahora()
+    resuelta_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Division(Base):
+    """Entre cuántos divide la mesa. Cada pago con division_id toma una parte (ver servicios/division.py)."""
+
+    __tablename__ = "division"
+    __table_args__ = (
+        CheckConstraint("personas BETWEEN 1 AND 50", name="ck_division_personas"),
+        Index("uq_division_activa", "sesion_id", unique=True, postgresql_where=text("terminada_en IS NULL")),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    sesion_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sesion_mesa.id"))
+    personas: Mapped[int] = mapped_column(Integer)
+    acordada_por: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("comensal.id"))  # vacío = el mesero
+    creada_en: Mapped[datetime] = _ahora()
+    terminada_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class DivisionRespuesta(Base):
+    """Quién aceptó su parte. Vale para el número de personas que vio: si cambia, hay que responder otra vez."""
+
+    __tablename__ = "division_respuesta"
+
+    division_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("division.id"), primary_key=True)
+    comensal_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("comensal.id"), primary_key=True)
+    personas: Mapped[int] = mapped_column(Integer)
+    acepta: Mapped[bool] = mapped_column(Boolean)
+    en: Mapped[datetime] = _ahora()
 
 
 class Pago(Base):
@@ -250,6 +340,7 @@ class Pago(Base):
         CheckConstraint(_en("metodo", METODOS_PAGO), name="ck_pago_metodo"),
         CheckConstraint(_en("opcion", OPCIONES_PAGO), name="ck_pago_opcion"),
         CheckConstraint(_en("estado", ESTADOS_PAGO), name="ck_pago_estado"),
+        CheckConstraint(_en("canal", ("qr", "banco")), name="ck_pago_canal"),
         CheckConstraint(
             "monto_consumo_centavos > 0 AND propina_centavos >= 0 AND sobrante_centavos >= 0 "
             "AND sobrante_centavos <= monto_consumo_centavos",
@@ -272,6 +363,7 @@ class Pago(Base):
             unique=True,
             postgresql_where=text("estado IN ('creando_cobro', 'pendiente')"),
         ),
+        Index("ix_pago_division", "division_id", postgresql_where=text("division_id IS NOT NULL")),
         Index("ix_pago_pendientes_vencen", "expira_en", postgresql_where=text("estado = 'pendiente'")),
     )
 
@@ -284,6 +376,7 @@ class Pago(Base):
     beneficiario_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("comensal.id"))
     metodo: Mapped[str] = mapped_column(String(10))
     opcion: Mapped[str] = mapped_column(String(20))
+    division_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("division.id"))
     monto_consumo_centavos: Mapped[int] = mapped_column(Integer)
     propina_centavos: Mapped[int] = mapped_column(Integer, default=0)
     total_centavos: Mapped[int] = mapped_column(Integer)
@@ -294,6 +387,8 @@ class Pago(Base):
     idempotency_hash: Mapped[str | None] = mapped_column(String(64))
     operacion_id: Mapped[str | None] = mapped_column(String(80))
     referencia: Mapped[str | None] = mapped_column(String(80))  # voucher de terminal, folio externo
+    # Cómo se entregó el cobro CoDi. En un QR `pey_cobro_id` es su IDC; en uno al banco, la transacción.
+    canal: Mapped[str] = mapped_column(String(5), default="qr", server_default="qr")
     pey_cobro_id: Mapped[str | None] = mapped_column(String(80), unique=True)
     pey_transaccion_id: Mapped[str | None] = mapped_column(String(80), unique=True)
     num_ref: Mapped[str | None] = mapped_column(String(7))
@@ -307,6 +402,9 @@ class Pago(Base):
     expira_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     pagado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revisado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # última consulta a pey
+    # Barrido: cuándo le toca otra consulta y cuántas veces pey dio una respuesta que no se arregla sola.
+    proximo_intento_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    consultas_rechazadas: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
 
 class AplicacionPago(Base):
@@ -394,7 +492,7 @@ class Evento(Base):
     """Cada cambio que se avisa por SSE. Se escribe en la misma transacción que el cambio."""
 
     __tablename__ = "evento"
-    __table_args__ = (Index("ix_evento_canal_id", "canal", "id"),)
+    __table_args__ = (Index("ix_evento_canal_id", "canal", "id"), Index("ix_evento_creado_en", "creado_en"))
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     restaurante_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("restaurante.id"))
@@ -429,10 +527,12 @@ class Imagen(Base):
     __table_args__ = (
         CheckConstraint("octet_length(datos) <= 1572864", name="ck_imagen_tamano"),
         CheckConstraint("mime in ('image/webp','image/jpeg','image/png')", name="ck_imagen_mime"),
+        CheckConstraint("octet_length(chica) <= 204800", name="ck_imagen_chica"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     restaurante_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("restaurante.id"), index=True)
     mime: Mapped[str] = mapped_column(String(20))
     datos: Mapped[bytes] = mapped_column(LargeBinary)
+    chica: Mapped[bytes | None] = mapped_column(LargeBinary)  # miniatura para la lista del menú
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

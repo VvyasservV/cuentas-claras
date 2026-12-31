@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useNavigate } from "react-router-dom";
-import { api, ErrorApi } from "../api";
+import { api, ErrorApi, SIN_SESION } from "../api";
 import { useAviso } from "../ui/comun";
+import { ProveedorPreguntas } from "../ui/Preguntar";
 import Cocina from "./Cocina";
 import { ProveedorNegocio, useNegocio, type Yo } from "./contexto";
 import Mesero from "./Mesero";
@@ -13,7 +14,11 @@ const INICIO: Record<Yo["rol"], string> = { dueno: "/negocio/mesas", mesero: "/n
 export default function Negocio() {
   const [yo, setYo] = useState<Yo | null | undefined>(undefined);
   useEffect(() => {
+    const revisar = () => api<Yo>("/api/auth/yo").then(setYo).catch((e) => (e instanceof ErrorApi && e.estado !== 401 ? undefined : setYo(null)));
     api<Yo>("/api/auth/yo").then(setYo).catch(() => setYo(null));
+    // Le quitaron el acceso o venció su sesión: de vuelta a la entrada, no una pantalla que ya no se actualiza.
+    window.addEventListener(SIN_SESION, revisar);
+    return () => window.removeEventListener(SIN_SESION, revisar);
   }, []);
   if (yo === undefined) return <div className="cargando-negocio" />;
   if (yo === null) return <Login alEntrar={setYo} />;
@@ -41,6 +46,7 @@ function Marco({ children, salir }: { children: React.ReactNode; salir: () => vo
   };
   return (
     <div className="negocio" style={{ ["--acento" as string]: config.marca.colores.acento, ["--sobre-acento" as string]: config.marca.colores.sobre_acento }}>
+      <ProveedorPreguntas>
       <aside className="riel">
         <div className="riel-marca">
           <span className="logo-cc">CC</span>
@@ -55,11 +61,12 @@ function Marco({ children, salir }: { children: React.ReactNode; salir: () => vo
           <span className={`estado-impresora${impresora.conectada ? " ok" : ""}`} title={impresora.nombre}>
             <span className="punto" /> {impresora.conectada ? "Impresora lista" : "Sin impresora"}
           </span>
-          <span className="pequeno">{yo.nombre} · {yo.rol === "dueno" ? "Dueño" : yo.rol === "mesero" ? "Mesero" : "Cocina"}</span>
+          <span className="pequeno riel-quien">{yo.nombre} · {yo.rol === "dueno" ? "Dueño" : yo.rol === "mesero" ? "Mesero" : "Cocina"}</span>
           <button className="btn btn-fantasma btn-chico" onClick={cerrar}>Salir</button>
         </div>
       </aside>
       <main className="contenido">{children}</main>
+      </ProveedorPreguntas>
     </div>
   );
 }

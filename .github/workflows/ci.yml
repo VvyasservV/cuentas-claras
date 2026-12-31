@@ -1,0 +1,130 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: cuentas_test
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres@localhost:5433/cuentas_test
+      TEST_DATABASE_URL: postgresql://postgres@localhost:5433/cuentas_test
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv lock --check
+      - run: uv sync --frozen --extra dev
+      - run: uv run --frozen ruff check .
+      - name: Las migraciones suben, bajan y coinciden con los modelos
+        run: |
+          uv run --frozen alembic upgrade head
+          uv run --frozen alembic check
+          uv run --frozen alembic downgrade base
+          uv run --frozen alembic upgrade head
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: anterior
+          persist-credentials: false
+      - name: Una base de la versión publicada, con datos, pasa a esta
+        env:
+          DB_SCHEMA: version_publicada
+          SECRET_KEY: solo-para-esta-prueba-0123456789abcdef
+          PEY_MODO: simulado
+          DEMO: "1"
+          DEMO_RESTAURANTE: "1"
+          DEMO_CLAVE_DUENO: prueba-dueno
+          DEMO_CLAVE_MESERO: prueba-mesero
+          DEMO_CLAVE_COCINA: prueba-cocina
+        run: |
+          python="$PWD/.venv/bin/python"
+          (cd ../anterior/backend && "$python" -m alembic upgrade head && "$python" semilla.py)
+          uv run --frozen alembic upgrade head
+          uv run --frozen alembic check
+      - run: uv run --frozen coverage run -m pytest -q
+      - run: uv run --frozen coverage report --fail-under=85
+      - run: |
+          uv export --frozen --no-dev --no-emit-project -q -o /tmp/requisitos.txt
+          uvx pip-audit@2.9.0 -r /tmp/requisitos.txt --disable-pip
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: El JS que baja un comensal no pasa de 90 kB
+        run: npm run presupuesto
+      - run: npm audit --audit-level=high
+
+  imagen:
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Arranca con un comando y queda listo
+        run: |
+          docker compose up --build -d --wait || { docker compose logs; exit 1; }
+          curl -fsS http://localhost:8000/api/salud/listo
+          curl -fsS http://localhost:8000/mesa/demo-1 | grep -q '<div id="root">'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Pagar desde un celular, sin red y con lector de pantalla
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm run e2e -- --workers=2
+      - name: Registros del servidor
+        if: failure()
+        run: docker compose logs app

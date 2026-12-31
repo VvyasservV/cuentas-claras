@@ -9,16 +9,15 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import db as base
 from app.cifrado import Cifrador
 from app.db import sesion_db
 from app.dependencias import con_rol, staff_actual
-from app.modelos import Auditoria, Categoria, Mesa, Platillo, Restaurante, UsuarioStaff
+from app.modelos import Auditoria, Categoria, Mesa, Pago, Platillo, Restaurante, UsuarioStaff
 from app.servicios import conciliacion, marca as marcas, pagos, tiempo_real
-from app.servicios.pedidos import canal_menu
 
 router = APIRouter(prefix="/api/panel", tags=["panel"])
 dueno = con_rol("dueno")
@@ -46,10 +45,12 @@ async def ver_config(staff: UsuarioStaff = Depends(staff_actual), db: AsyncSessi
         "marca": marcas.marca_de(r.marca).publica(),
         "impresion": marcas.impresion_de(r.impresion).model_dump() | {"columnas": marcas.impresion_de(r.impresion).columnas},
         "ajustes": {
-            "modo_cocina": r.modo_cocina,
             "apertura_sesion": r.apertura_sesion,
             "comensal_puede_enviar": r.comensal_puede_enviar,
             "pide_codigo_sesion": r.pide_codigo_sesion,
+            "dividir_por_acuerdo": r.dividir_por_acuerdo,
+            "mesa_autonoma": r.mesa_autonoma,
+            "max_unidades_ronda": r.max_unidades_ronda,
         },
     }
 
@@ -63,7 +64,7 @@ async def guardar_marca(datos: marcas.Marca, staff: UsuarioStaff = Depends(dueno
     antes = r.marca
     r.marca = datos.model_dump(mode="json")
     _auditar(db, staff, "marca.actualizar", antes, r.marca)
-    tiempo_real.publicar(db, r.id, canal_menu(r.id), "menu.marca", datos.publica())
+    tiempo_real.publicar(db, r.id, tiempo_real.canal_menu(r.id), "menu.marca", datos.publica())
     await db.commit()
     return datos.publica()
 
@@ -81,6 +82,9 @@ class Ajustes(BaseModel):
     apertura_sesion: str | None = None
     comensal_puede_enviar: bool | None = None
     pide_codigo_sesion: bool | None = None
+    dividir_por_acuerdo: bool | None = None
+    mesa_autonoma: bool | None = None
+    max_unidades_ronda: int | None = Field(default=None, ge=1, le=1000)  # vacío = sin tope
 
 
 @router.patch("/ajustes")
@@ -88,12 +92,15 @@ async def guardar_ajustes(datos: Ajustes, staff: UsuarioStaff = Depends(dueno), 
     from app.modelos import APERTURAS
 
     r = await _restaurante(db, staff, bloquear=True)
-    cambios = datos.model_dump(exclude_none=True)
+    cambios = datos.model_dump(exclude_unset=True)
+    if any(v is None for k, v in cambios.items() if k != "max_unidades_ronda"):
+        raise HTTPException(422, "Falta un valor")
     if "apertura_sesion" in cambios and cambios["apertura_sesion"] not in APERTURAS:
         raise HTTPException(422, "Forma de abrir la mesa no válida")
+    antes = {k: getattr(r, k) for k in cambios}
     for k, v in cambios.items():
         setattr(r, k, v)
-    _auditar(db, staff, "ajustes.actualizar", None, cambios)
+    _auditar(db, staff, "ajustes.actualizar", antes, cambios)
     await db.commit()
     return cambios
 
@@ -219,7 +226,7 @@ async def editar_platillo(platillo_id: uuid.UUID, datos: EditarPlatillo, staff: 
     if antes:
         # Los items ya pedidos guardan su precio; cambiarlo aquí solo afecta pedidos nuevos.
         _auditar(db, staff, "platillo.precio", antes, {"precio_centavos": p.precio_centavos, "platillo_id": str(p.id)})
-    tiempo_real.publicar(db, staff.restaurante_id, canal_menu(staff.restaurante_id), "menu.actualizado", {"platillo_id": str(p.id)})
+    tiempo_real.publicar(db, staff.restaurante_id, tiempo_real.canal_menu(staff.restaurante_id), "menu.actualizado", {"platillo_id": str(p.id)})
     await db.commit()
     return _platillo(p)
 
@@ -266,14 +273,17 @@ class ConexionPey(BaseModel):
     api_key: str | None = Field(default=None, min_length=10, max_length=300)
     webhook_secret: str | None = Field(default=None, min_length=10, max_length=300)
     vigencia_qr_s: int | None = Field(default=None, ge=360, le=3600)
+    cobro_a_banco: bool | None = None
 
 
 def _estado_pey(r: Restaurante) -> dict:
     return {
         "conectado": bool(r.pey_api_key_cifrada),
         "webhook": bool(r.pey_webhook_secret_cifrado),
+        "llave_rechazada": r.pey_llave_rechazada_en is not None,
         "webhook_url": f"/api/webhooks/pey/{r.id}",
         "vigencia_qr_s": r.vigencia_qr_s,
+        "cobro_a_banco": r.cobro_a_banco,
     }
 
 
@@ -288,12 +298,17 @@ async def conectar_pey(datos: ConexionPey, request: Request, staff: UsuarioStaff
     cifrador = Cifrador(request.app.state.config.fernet_key)
     if datos.api_key:
         r.pey_api_key_cifrada = cifrador.cifrar(datos.api_key.strip())
+        r.pey_llave_rechazada_en = None
+        # Los cobros que esperaban una llave buena se consultan en la siguiente vuelta del barrido.
+        await db.execute(update(Pago).where(Pago.restaurante_id == r.id, Pago.estado == "pendiente").values(proximo_intento_en=None))
     if datos.webhook_secret:
         r.pey_webhook_secret_cifrado = cifrador.cifrar(datos.webhook_secret.strip())
     if datos.vigencia_qr_s:
         r.vigencia_qr_s = datos.vigencia_qr_s
+    if datos.cobro_a_banco is not None:
+        r.cobro_a_banco = datos.cobro_a_banco
     # En auditoría solo queda qué cambió, nunca las llaves.
-    _auditar(db, staff, "pey.conexion", despues={"api_key": bool(datos.api_key), "webhook_secret": bool(datos.webhook_secret), "vigencia_qr_s": datos.vigencia_qr_s})
+    _auditar(db, staff, "pey.conexion", despues={"api_key": bool(datos.api_key), "webhook_secret": bool(datos.webhook_secret), "vigencia_qr_s": datos.vigencia_qr_s, "cobro_a_banco": datos.cobro_a_banco})
     await db.commit()
     return _estado_pey(r)
 

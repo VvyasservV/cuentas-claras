@@ -44,3 +44,21 @@ async def test_foto_subida_en_platillo_y_fondo_en_la_marca(app, datos, dueno, me
     async with cliente(app) as c:
         marca = (await c.get(f"/api/mesas/{qr}")).json()["marca"]
     assert marca["fondo"]["imagen_url"] == url and marca["animaciones"]["emoji_celebracion"] == "🌮" and marca["diseno"]["tarjetas"] == "cuadricula"
+
+
+async def test_borrar_solo_las_que_nadie_usa(app, datos, dueno, mesero, menu):
+    from tests.test_barrido_aislado import sql
+
+    async def subir():
+        return (await dueno.post("/api/panel/imagenes", content=PNG, headers={"content-type": "image/png"})).json()["url"]
+
+    platillo, fondo, suelta = [await subir() for _ in range(3)]
+    await dueno.patch(f"/api/panel/platillos/{menu['pizza']}", json={"foto_url": platillo})
+    await dueno.put("/api/panel/marca", json={"fondo": {"imagen_url": fondo, "velo": 55, "patron": "puntos"}})
+    assert (await dueno.delete("/api/panel/imagenes/sin-uso")).json() == {"borradas": 0}  # puede ser una que aún no se guarda
+    await sql("UPDATE imagen SET creado_en = now() - interval '2 hours'")
+    reciente = await subir()
+    assert (await mesero.delete("/api/panel/imagenes/sin-uso")).status_code == 403
+    assert (await dueno.delete("/api/panel/imagenes/sin-uso")).json() == {"borradas": 1}
+    async with cliente(app) as c:
+        assert [(await c.get(u)).status_code for u in (platillo, fondo, suelta, reciente)] == [200, 200, 404, 200]
