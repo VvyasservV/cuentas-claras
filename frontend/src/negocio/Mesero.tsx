@@ -7,6 +7,7 @@ import { cuenta } from "../impresion/tickets";
 import { crearOperacion } from "../operacion";
 import { ESTADO_RONDA, type Item, type PagoResumen, type Sesion } from "../tipos";
 import { Avatar, Progreso, SinConexion, useAviso } from "../ui/comun";
+import { usePreguntar } from "../ui/Preguntar";
 import { EntreCuantos, RepartirItem, textoDivision } from "../ui/Reparto";
 import { useNegocio } from "./contexto";
 
@@ -18,6 +19,7 @@ const ETIQUETA: Record<MesaPiso["estado"], string> = { libre: "Libre", por_autor
 export default function Mesero() {
   const { config } = useNegocio();
   const aviso = useAviso();
+  const preguntar = usePreguntar();
   const [mesas, setMesas] = useState<MesaPiso[]>([]);
   const [elegida, setElegida] = useState<string | null>(null);
   const [filtro, setFiltro] = useState<"todas" | "atencion">("todas");
@@ -77,18 +79,20 @@ export default function Mesero() {
             <span className="fila" style={{ gap: 8 }}>
               <button
                 className="btn btn-contorno btn-chico"
-                onClick={async () => {
-                  const motivo = window.prompt("¿Por qué se reabre? (solo dentro de 30 minutos)");
-                  if (!motivo) return;
-                  try {
-                    await api(`/api/mesero/sesiones/${cerrada.id}/reabrir`, { method: "POST", json: { motivo } });
-                    aviso("Mesa reabierta");
-                    setCerrada(null);
-                    await cargar();
-                  } catch (e) {
-                    aviso(e instanceof Error ? e.message : "No se pudo reabrir", true);
-                  }
-                }}
+                onClick={() =>
+                  preguntar({
+                    titulo: `Reabrir ${config.marca.textos.palabra_mesa.toLowerCase()} ${cerrada.numero}`,
+                    texto: "La cuenta vuelve como estaba. Se puede hasta 30 minutos después de cerrarla.",
+                    campos: [{ nombre: "motivo", etiqueta: "Motivo", sugerencias: ["Se cerró por error", "Van a pedir algo más"] }],
+                    boton: "Reabrir",
+                    hacer: async (v) => {
+                      await api(`/api/mesero/sesiones/${cerrada.id}/reabrir`, { method: "POST", json: v });
+                      aviso("Mesa reabierta");
+                      setCerrada(null);
+                      await cargar();
+                    },
+                  })
+                }
               >
                 Reabrir
               </button>
@@ -136,6 +140,7 @@ export default function Mesero() {
       </div>
       {mesa && (
         <Detalle
+          key={mesa.id}
           mesa={mesa}
           cerrar={() => setElegida(null)}
           alCerrarMesa={(id) => setCerrada({ id, numero: mesa.numero })}
@@ -152,6 +157,7 @@ type Aviso = (t: string, e?: boolean) => void;
 
 function Detalle({ mesa, cerrar, alCerrarMesa, recargar, palabraMesa, aviso }: { mesa: MesaPiso; cerrar: () => void; alCerrarMesa: (id: string) => void; recargar: () => Promise<void>; palabraMesa: string; aviso: Aviso }) {
   const { config } = useNegocio();
+  const preguntar = usePreguntar();
   const s = mesa.sesion;
   const [sinTel, setSinTel] = useState("");
   const [repartiendo, setRepartiendo] = useState<Item | null>(null);
@@ -193,16 +199,28 @@ function Detalle({ mesa, cerrar, alCerrarMesa, recargar, palabraMesa, aviso }: {
 
   const cerrarMesa = async () => {
     if (!s) return;
-    let motivo: string | undefined;
-    if (s.cuenta.saldo_centavos > 0) {
-      const r = window.prompt(`Quedan ${pesos(s.cuenta.saldo_centavos)} sin pagar. ¿Por qué se cierra así?`);
-      if (!r) return;
-      motivo = r;
-    }
-    if (await accion(`/api/mesero/sesiones/${s.id}/cerrar`, { motivo }, `${palabraMesa} ${mesa.numero} cerrada`)) {
+    const listo = () => {
       alCerrarMesa(s.id);
       cerrar();
+    };
+    const ruta = `/api/mesero/sesiones/${s.id}/cerrar`;
+    if (s.cuenta.saldo_centavos <= 0) {
+      if (await accion(ruta, {}, `${palabraMesa} ${mesa.numero} cerrada`)) listo();
+      return;
     }
+    preguntar({
+      titulo: `Cerrar con ${pesos(s.cuenta.saldo_centavos)} sin pagar`,
+      texto: `${palabraMesa} ${mesa.numero} queda cerrada y ese dinero ya no se cobra. El motivo queda registrado a tu nombre.`,
+      campos: [{ nombre: "motivo", etiqueta: "Motivo", sugerencias: ["Se fueron sin pagar", "Cortesía de la casa", "Se cobró por fuera"] }],
+      boton: "Cerrar sin cobrar",
+      peligro: true,
+      hacer: async (v) => {
+        await api(ruta, { method: "POST", json: v });
+        aviso(`${palabraMesa} ${mesa.numero} cerrada`);
+        await recargar();
+        listo();
+      },
+    });
   };
 
   return (
@@ -277,7 +295,7 @@ function Detalle({ mesa, cerrar, alCerrarMesa, recargar, palabraMesa, aviso }: {
             </form>
           </section>
           <QrPendientes sesion={s} recargar={recargar} aviso={aviso} />
-          {s.cuenta.saldo_centavos > 0 && <Cobrar sesion={s} recargar={recargar} aviso={aviso} />}
+          {s.cuenta.saldo_centavos > 0 && <Cobrar key={s.id} sesion={s} recargar={recargar} aviso={aviso} />}
           <section className="pila" style={{ ["--gap" as string]: "8px" }}>
             <h3 className="mayus suave">Rondas</h3>
             {s.rondas.length === 0 && <p className="suave pequeno">Aún no piden nada.</p>}
@@ -300,8 +318,18 @@ function Detalle({ mesa, cerrar, alCerrarMesa, recargar, palabraMesa, aviso }: {
                           className="btn btn-fantasma btn-chico enlace-peligro"
                           onClick={() => {
                             const pagado = i.porciones.reduce((a, p) => a + p.pagado_centavos, 0);
-                            const motivo = window.prompt(pagado > 0 ? `Ya se pagaron ${pesos(pagado)}; regresan como saldo a favor. ¿Motivo de la cancelación?` : "¿Motivo de la cancelación?");
-                            if (motivo) accion(`/api/mesero/items/${i.id}/cancelar`, { motivo }, "Platillo cancelado");
+                            preguntar({
+                              titulo: `Cancelar ${i.cantidad}× ${i.nombre}`,
+                              texto: `${pesos(i.importe_centavos)} salen de la cuenta y se avisa a cocina.${pagado > 0 ? ` Ya se pagaron ${pesos(pagado)}: quedan como saldo a favor de quien los pagó.` : ""}`,
+                              campos: [{ nombre: "motivo", etiqueta: "Motivo", sugerencias: ["Se agotó", "Se pidió por error", "Cambió de opinión", "Tardó mucho"] }],
+                              boton: "Cancelar platillo",
+                              peligro: true,
+                              hacer: async (v) => {
+                                await api(`/api/mesero/items/${i.id}/cancelar`, { method: "POST", json: v });
+                                aviso("Platillo cancelado");
+                                await recargar();
+                              },
+                            });
                           }}
                         >
                           Cancelar
@@ -349,26 +377,29 @@ function Detalle({ mesa, cerrar, alCerrarMesa, recargar, palabraMesa, aviso }: {
 
 
 const RESULTADO_CANCELAR: Partial<Record<PagoResumen["estado"], string>> = {
-  cancelado: "QR cancelado",
+  cancelado: "Cobro cancelado",
   pagado: "No se canceló: el banco ya confirmó ese pago",
   en_revision: "No se canceló: entró un pago por otro monto y lo revisa el dueño",
 };
 
 function QrPendientes({ sesion, recargar, aviso }: { sesion: Sesion; recargar: () => Promise<void>; aviso: Aviso }) {
-  const cancelar = async (id: string) => {
-    const motivo = window.prompt("¿Por qué se cancela el QR? Antes se revisa con el banco que no se haya pagado.");
-    if (!motivo) return;
-    try {
-      const r = await api<PagoResumen>(`/api/mesero/pagos/${id}/cancelar`, { method: "POST", json: { motivo } });
-      aviso(RESULTADO_CANCELAR[r.estado] ?? "Ese QR ya no estaba activo", r.estado === "en_revision");
-      await recargar();
-    } catch (e) {
-      aviso(e instanceof Error ? e.message : "No se pudo", true);
-    }
-  };
+  const alias = (id: string | null) => sesion.comensales.find((c) => c.id === id)?.alias ?? "Alguien";
+  const preguntar = usePreguntar();
+  const cancelar = (p: Sesion["pagos"][number]) =>
+    preguntar({
+      titulo: `Cancelar el cobro de ${alias(p.pagador_id)}`,
+      texto: `Son ${pesos(p.monto_consumo_centavos + p.propina_centavos)}. Antes se revisa con el banco: si ya se pagó, no se cancela.`,
+      campos: [{ nombre: "motivo", etiqueta: "Motivo", sugerencias: ["Va a pagar en efectivo", "Va a pagar con tarjeta", "Su banco no lo leyó"] }],
+      boton: "Cancelar cobro",
+      peligro: true,
+      hacer: async (v) => {
+        const r = await api<PagoResumen>(`/api/mesero/pagos/${p.id}/cancelar`, { method: "POST", json: v, limite: 20_000 });
+        aviso(RESULTADO_CANCELAR[r.estado] ?? "Ese cobro ya no estaba activo", r.estado === "en_revision");
+        await recargar();
+      },
+    });
   const pendientes = sesion.pagos.filter((p) => p.metodo === "codi" && (p.estado === "pendiente" || p.estado === "creando_cobro"));
   if (pendientes.length === 0) return null;
-  const alias = (id: string | null) => sesion.comensales.find((c) => c.id === id)?.alias ?? "Alguien";
   return (
     <section className="pila" style={{ ["--gap" as string]: "8px" }}>
       <h3 className="mayus suave">Pagando con CoDi</h3>
@@ -380,9 +411,9 @@ function QrPendientes({ sesion, recargar, aviso }: { sesion: Sesion; recargar: (
           <button
             className="btn btn-contorno btn-chico"
             disabled={p.estado !== "pendiente"}
-            onClick={() => cancelar(p.id)}
+            onClick={() => cancelar(p)}
           >
-            Cancelar QR
+            Cancelar cobro
           </button>
         </div>
       ))}
@@ -408,6 +439,14 @@ function Cobrar({ sesion, recargar, aviso }: { sesion: Sesion; recargar: () => P
   const [enviando, setEnviando] = useState(false);
   const operacion = useRef(crearOperacion());
   const saldo = sesion.cuenta.saldo_a_favor?.[pagador] ?? 0;
+  // Quien ya no debe deja de estar elegido, para que el siguiente cobro no salga a su nombre.
+  const debe = conDeuda.some((c) => c.id === pagador);
+  useEffect(() => {
+    if (!debe && conDeuda[0]) {
+      setPagador(conDeuda[0].id);
+      setBeneficiario("");
+    }
+  }, [debe]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const acordar = async (n: number) => {
     try {

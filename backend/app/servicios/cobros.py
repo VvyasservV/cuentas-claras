@@ -2,8 +2,8 @@
 
 Flujo (diseño v2, 3.1):
 1. Transacción corta: se reserva el pago en `creando_cobro` y se hace commit.
-2. Sin candado: POST /codi/qr a pey.
-3. Transacción corta: QR guardado → `pendiente`; error de pey o timeout → `fallido`.
+2. Sin candado: se pide a pey un QR o, si se paga en el mismo celular, una notificación al banco.
+3. Transacción corta: cobro guardado → `pendiente`; error de pey o timeout → `fallido`.
 
 Un timeout libera la reserva porque el qrString nunca llegó a nadie: ese cobro no se
 puede pagar. Si aun así llegara dinero, confirmar() lo trata como pago tardío.
@@ -27,7 +27,7 @@ from app.modelos import Mesa, Pago, Restaurante, SesionMesa
 from app.servicios import division, pagos, reparto, sesiones
 from app.servicios.pagos import ErrorPago, Solicitud
 from app.servicios.pey import ClientePey, PeyError, PeyHttp, PeySimulado, a_pesos, es_llave
-from app.servicios.transacciones import ERRORES_PEY, aplicar_pagadas, avisar, pagadas_del_qr
+from app.servicios.transacciones import ERRORES_PEY, aplicar_pagadas, avisar, pagadas_del_cobro
 
 log = logging.getLogger("cuentas.cobros")
 
@@ -87,14 +87,18 @@ async def crear_codi(
     solicitud: Solicitud,
     actor: sesiones.Actor,
     idempotency_key: str,
+    telefono: str | None = None,
 ) -> Pago:
+    """`telefono` solo pasa hacia pey para mandar la notificación: no se guarda ni se registra."""
     # 1. Reserva bajo candado y commit: otro intento ya ve estas porciones apartadas.
     async with fabrica() as db:
         pago, nuevo = await pagos.reservar(db, sesion_id, solicitud, actor, idempotency_key=idempotency_key)
         if not nuevo:
-            return pago  # el mismo intento repetido: no se pide otro QR
+            return pago  # el mismo intento repetido: no se pide otro cobro
         restaurante = await db.get(Restaurante, pago.restaurante_id)
         mesa = await db.scalar(select(Mesa).join(SesionMesa, SesionMesa.mesa_id == Mesa.id).where(SesionMesa.id == sesion_id))
+        if telefono and not restaurante.cobro_a_banco:
+            raise ErrorPago("Este restaurante todavía no manda cobros al banco; paga con el QR")
         await avisar(db, sesion_id)
         await db.commit()
         vigencia = restaurante.vigencia_qr_s
@@ -113,16 +117,20 @@ async def crear_codi(
     motivo = None
     llave_mala = False
     respuesta: dict[str, Any] = {}
+    cobro_id = None
     try:
-        respuesta = await cliente.crear_qr(
-            a_pesos(pago.total_centavos),
-            concepto,
-            num_ref(pago.folio),
-            vigencia,
+        comunes = (
+            concepto, num_ref(pago.folio), vigencia,
             {"pago_id": str(pago.id), "sesion_id": str(sesion_id), "restaurante_id": str(pago.restaurante_id)},
         )
-        if not respuesta.get("id") or not respuesta.get("qrString"):
-            motivo = "pey respondió sin QR"
+        if telefono:
+            respuesta = await cliente.crear_push(a_pesos(pago.total_centavos), telefono, *comunes)
+            cobro_id = respuesta.get("transactionId")
+        else:
+            respuesta = await cliente.crear_qr(a_pesos(pago.total_centavos), *comunes)
+            cobro_id = respuesta.get("id") if respuesta.get("qrString") else None
+        if not cobro_id:
+            motivo = "pey respondió sin el cobro"
     except PeyError as e:
         llave_mala = es_llave(e)
         motivo = f"pey rechazó el cobro ({e.status} {e.tipo})" if 400 <= e.status < 500 else SIN_RESPUESTA
@@ -140,13 +148,14 @@ async def crear_codi(
             pago = await pagos.liberar(db, pago.id, "fallido", motivo, sesiones.Actor("sistema"))
         else:
             pago = await pagos.cobro_creado(
-                db, pago.id, pey_cobro_id=respuesta["id"], qr_string=respuesta["qrString"],
+                db, pago.id, pey_cobro_id=str(cobro_id), qr_string=respuesta.get("qrString"),
                 qr_image=respuesta.get("qrImage"), vigencia_s=vigencia,
             )
         await avisar(db, sesion_id)
         await db.commit()
     if motivo:
-        raise ErrorPago(f"No se pudo generar el QR ({motivo}). Intenta otra vez o paga con el mesero.", 502)
+        que = "mandar el cobro a tu banco" if telefono else "generar el QR"
+        raise ErrorPago(f"No se pudo {que} ({motivo}). Intenta otra vez o paga con el mesero.", 502)
     return pago
 
 
@@ -169,7 +178,7 @@ async def cancelar_codi(
         cliente = pey_de(await db.get(Restaurante, pago.restaurante_id))
 
     try:
-        pagadas = await pagadas_del_qr(cliente, pago.pey_cobro_id)
+        pagadas = await pagadas_del_cobro(cliente, pago.canal, pago.pey_cobro_id)
     except ERRORES_PEY as e:
         log.warning("no se pudo consultar el cobro %s antes de cancelar: %s", pago.id, e)
         raise ErrorPago("No pudimos confirmar con pey si ya se pagó; intenta en un momento", 503) from e

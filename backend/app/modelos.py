@@ -86,6 +86,8 @@ class Restaurante(Base):
     dividir_por_acuerdo: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     # pey pide al menos 360 s; 10 min por defecto (decisión del 12 dic).
     vigencia_qr_s: Mapped[int] = mapped_column(Integer, default=600, server_default="600")
+    # Ofrece mandar el cobro CoDi como notificación al banco del comensal, además del QR.
+    cobro_a_banco: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # Tema y textos del menú, y ajustes de la impresora de tickets (ver servicios/marca.py).
     marca: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
     impresion: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
@@ -324,6 +326,7 @@ class Pago(Base):
         CheckConstraint(_en("metodo", METODOS_PAGO), name="ck_pago_metodo"),
         CheckConstraint(_en("opcion", OPCIONES_PAGO), name="ck_pago_opcion"),
         CheckConstraint(_en("estado", ESTADOS_PAGO), name="ck_pago_estado"),
+        CheckConstraint(_en("canal", ("qr", "banco")), name="ck_pago_canal"),
         CheckConstraint(
             "monto_consumo_centavos > 0 AND propina_centavos >= 0 AND sobrante_centavos >= 0 "
             "AND sobrante_centavos <= monto_consumo_centavos",
@@ -370,6 +373,8 @@ class Pago(Base):
     idempotency_hash: Mapped[str | None] = mapped_column(String(64))
     operacion_id: Mapped[str | None] = mapped_column(String(80))
     referencia: Mapped[str | None] = mapped_column(String(80))  # voucher de terminal, folio externo
+    # Cómo se entregó el cobro CoDi. En un QR `pey_cobro_id` es su IDC; en uno al banco, la transacción.
+    canal: Mapped[str] = mapped_column(String(5), default="qr", server_default="qr")
     pey_cobro_id: Mapped[str | None] = mapped_column(String(80), unique=True)
     pey_transaccion_id: Mapped[str | None] = mapped_column(String(80), unique=True)
     num_ref: Mapped[str | None] = mapped_column(String(7))
@@ -508,10 +513,12 @@ class Imagen(Base):
     __table_args__ = (
         CheckConstraint("octet_length(datos) <= 1572864", name="ck_imagen_tamano"),
         CheckConstraint("mime in ('image/webp','image/jpeg','image/png')", name="ck_imagen_mime"),
+        CheckConstraint("octet_length(chica) <= 204800", name="ck_imagen_chica"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     restaurante_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("restaurante.id"), index=True)
     mime: Mapped[str] = mapped_column(String(20))
     datos: Mapped[bytes] = mapped_column(LargeBinary)
+    chica: Mapped[bytes | None] = mapped_column(LargeBinary)  # miniatura para la lista del menú
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

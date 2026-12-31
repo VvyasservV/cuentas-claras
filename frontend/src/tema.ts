@@ -1,18 +1,4 @@
-import "@fontsource/instrument-serif/400.css";
-import "@fontsource/figtree/400.css";
-import "@fontsource/figtree/500.css";
-import "@fontsource/figtree/600.css";
-import "@fontsource/figtree/700.css";
-import "@fontsource/ibm-plex-mono/400.css";
-import "@fontsource/ibm-plex-mono/500.css";
-import "@fontsource/ibm-plex-mono/600.css";
-import "@fontsource/bricolage-grotesque/600.css";
-import "@fontsource/bricolage-grotesque/700.css";
-import "@fontsource/fraunces/500.css";
-import "@fontsource/fraunces/600.css";
-import "@fontsource/work-sans/400.css";
-import "@fontsource/work-sans/500.css";
-import "@fontsource/work-sans/600.css";
+import { cargarFuentes } from "./fuentes";
 
 export type Colores = {
   fondo: string;
@@ -129,7 +115,7 @@ export function completar(m: Partial<Marca>): Marca {
 
 export const MARCA_BASE: Marca = {
   giro: "restaurante",
-  colores: { fondo: "#F4EDE1", superficie: "#FFFBF4", tinta: "#1C1A17", acento: "#D9481C", sobre_acento: "#FFF6EE" },
+  colores: { fondo: "#F4EDE1", superficie: "#FFFBF4", tinta: "#1C1A17", acento: "#C03C14", sobre_acento: "#FFF6EE" },
   fuentes: "clasica",
   familias: FAMILIAS.clasica,
   logo_url: null,
@@ -248,13 +234,13 @@ export function variablesDe(marca: Marca): Record<string, string> {
     "--superficie": superficie,
     "--superficie-2": `color-mix(in oklab, ${tinta} ${oscuro ? 10 : 7}%, ${fondo})`,
     "--tinta": tinta,
-    "--tinta-suave": `color-mix(in oklab, ${tinta} 62%, ${fondo})`,
+    "--tinta-suave": `color-mix(in oklab, ${tinta} 68%, ${fondo})`,
     "--linea": linea,
     "--acento": acento,
     "--acento-suave": `color-mix(in oklab, ${acento} 14%, ${superficie})`,
     "--sobre-acento": sobre_acento,
-    "--exito": oscuro ? "#5FBF84" : "#2F7D4F",
-    "--aviso": oscuro ? "#E7AE4A" : "#B07514",
+    "--exito": oscuro ? "#5FBF84" : "#276B43",
+    "--aviso": oscuro ? "#E7AE4A" : "#85560B",
     "--peligro": oscuro ? "#FF7B6B" : "#B3261E",
     "--radio-tarjeta": rt,
     "--radio-boton": rb,
@@ -267,6 +253,7 @@ export function variablesDe(marca: Marca): Record<string, string> {
 
 export function aplicarMarca(parcial: Partial<Marca>, nodo: HTMLElement = document.documentElement) {
   const marca = completar(parcial);
+  cargarFuentes(marca.familias.display, marca.familias.texto, "IBM Plex Mono");
   for (const [k, v] of Object.entries(variablesDe(marca))) nodo.style.setProperty(k, v);
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", marca.colores.fondo);
 }
@@ -277,6 +264,7 @@ export function clasesDe(marca: Marca): string {
   const d = { ...DISENO_BASE, ...marca.diseno };
   const a = { ...ANIMACIONES_BASE, ...marca.animaciones };
   return [
+    marca.fondo?.imagen_url ? "con-foto" : "",
     `dis-${d.tarjetas}`,
     `foto-${d.foto_forma}`,
     `foto-lado-${d.foto_lado}`,

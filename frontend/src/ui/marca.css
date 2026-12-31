@@ -6,7 +6,7 @@
 .marca-raiz .platillo .mono.negrita { color: var(--precio, var(--tinta)); }
 .marca-raiz .platillo { border: var(--borde-tarjeta); box-shadow: var(--sombra-tarjeta); padding: var(--pad-tarjeta, 12px); }
 .marca-raiz .seccion > .pila { gap: var(--gap-tarjetas, 14px); }
-.marca-raiz .mesa-numero { background: color-mix(in oklab, var(--secundario) 16%, var(--superficie)); color: var(--secundario); }
+.marca-raiz .mesa-numero { background: color-mix(in oklab, var(--secundario) 16%, var(--superficie)); color: var(--tinta); }
 
 /* --- Fondo --- */
 .fondo-marca { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }

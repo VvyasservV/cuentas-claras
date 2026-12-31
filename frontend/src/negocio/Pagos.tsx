@@ -2,8 +2,9 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import { aCentavos, pesos } from "../dinero";
 import { useAviso } from "../ui/comun";
+import { usePreguntar, type Pregunta } from "../ui/Preguntar";
 
-type EstadoPey = { conectado: boolean; llave_rechazada: boolean; webhook: boolean; webhook_url: string; vigencia_qr_s: number };
+type EstadoPey = { conectado: boolean; llave_rechazada: boolean; webhook: boolean; webhook_url: string; vigencia_qr_s: number; cobro_a_banco: boolean };
 
 type Bandeja = {
   saldos_a_favor: { sesion_id: string; comensal_id: string; alias: string; mesa: string; sesion_estado: string; monto_centavos: number }[];
@@ -28,11 +29,13 @@ function ConexionPey() {
   const [apiKey, setApiKey] = useState("");
   const [secreto, setSecreto] = useState("");
   const [minutos, setMinutos] = useState(10);
+  const [aBanco, setABanco] = useState(false);
 
   useEffect(() => {
     api<EstadoPey>("/api/panel/pey").then((e) => {
       setEstado(e);
       setMinutos(Math.round(e.vigencia_qr_s / 60));
+      setABanco(e.cobro_a_banco);
     });
   }, []);
 
@@ -40,7 +43,7 @@ function ConexionPey() {
     try {
       const e = await api<EstadoPey>("/api/panel/pey", {
         method: "PUT",
-        json: { api_key: apiKey.trim() || null, webhook_secret: secreto.trim() || null, vigencia_qr_s: minutos * 60 },
+        json: { api_key: apiKey.trim() || null, webhook_secret: secreto.trim() || null, vigencia_qr_s: minutos * 60, cobro_a_banco: aBanco },
       });
       setEstado(e);
       setApiKey("");
@@ -81,10 +84,17 @@ function ConexionPey() {
         <input className="entrada mono" type="password" autoComplete="off" value={secreto} onChange={(e) => setSecreto(e.target.value)} placeholder="whsec_…" />
       </label>
       <label className="fila pequeno" style={{ justifyContent: "flex-start", gap: 10 }}>
-        El QR vence en
+        El cobro vence en
         <select className="entrada" style={{ maxWidth: 120 }} value={minutos} onChange={(e) => setMinutos(Number(e.target.value))}>
           {[6, 8, 10, 15, 20, 30, 60].map((m) => <option key={m} value={m}>{m} min</option>)}
         </select>
+      </label>
+      <label className="interruptor-fila">
+        <span>
+          Mandar el cobro al banco del cliente
+          <span className="pequeno suave" style={{ display: "block" }}>Quien paga desde su celular recibe una notificación en vez de escanear. Haz antes una prueba de $1 con tu propio banco. El QR sigue disponible.</span>
+        </span>
+        <input type="checkbox" role="switch" checked={aBanco} onChange={(e) => setABanco(e.target.checked)} />
       </label>
       <button className="btn btn-oscuro" style={{ alignSelf: "flex-start" }} onClick={guardar}>Guardar</button>
     </section>
@@ -99,16 +109,17 @@ function BandejaPagos() {
     cargar();
   }, []);
 
-  const hacer = async (ruta: string, cuerpo: unknown, ok: string) => {
-    try {
-      await api(ruta, { method: "POST", json: cuerpo });
-      aviso(ok);
-      await cargar();
-    } catch (e) {
-      aviso(e instanceof Error ? e.message : "No se pudo", true);
-    }
-  };
-  const pedir = (pregunta: string) => window.prompt(pregunta)?.trim() || null;
+  const abrir = usePreguntar();
+  const preguntar = (p: Omit<Pregunta, "hacer">, ruta: string, cuerpo: (v: Record<string, string>) => unknown, ok: string) =>
+    abrir({
+      ...p,
+      hacer: async (v) => {
+        await api(ruta, { method: "POST", json: cuerpo(v), limite: 20_000 });
+        aviso(ok);
+        await cargar();
+      },
+    });
+  const motivo = (...sugerencias: string[]) => ({ nombre: "motivo", etiqueta: "Motivo", sugerencias });
 
   if (!b) return null;
   const vacia = !b.saldos_a_favor.length && !b.pagos_en_revision.length && !b.incidencias.length && !b.sesiones_por_ajustar.length;
@@ -129,22 +140,36 @@ function BandejaPagos() {
               <span className="fila" style={{ gap: 8 }}>
                 <button
                   className="btn btn-contorno btn-chico"
-                  onClick={() => {
-                    const monto = aCentavos(pedir(`¿Cuánto le devuelves a ${x.alias}? (máximo ${pesos(x.monto_centavos)})`) ?? "");
-                    if (!monto) return;
-                    const referencia = pedir("Folio del SPEI o recibo de efectivo");
-                    const motivo = referencia && pedir("Motivo");
-                    if (motivo) hacer(`/api/panel/sesiones/${x.sesion_id}/devoluciones`, { comensal_id: x.comensal_id, monto_centavos: monto, referencia, motivo }, "Devolución registrada");
-                  }}
+                  onClick={() =>
+                    preguntar(
+                      {
+                        titulo: `Devolver a ${x.alias}`,
+                        texto: `Tiene ${pesos(x.monto_centavos)} a favor. Aquí solo se registra: el dinero lo devuelves tú, por SPEI o en efectivo.`,
+                        campos: [
+                          { nombre: "monto", etiqueta: "Cuánto le devolviste", tipo: "dinero", inicial: (x.monto_centavos / 100).toFixed(2), maximo: x.monto_centavos },
+                          { nombre: "referencia", etiqueta: "Folio del SPEI o del recibo" },
+                          motivo("Pagó de más", "Se canceló su platillo"),
+                        ],
+                        boton: "Registrar devolución",
+                      },
+                      `/api/panel/sesiones/${x.sesion_id}/devoluciones`,
+                      (v) => ({ comensal_id: x.comensal_id, monto_centavos: aCentavos(v.monto), referencia: v.referencia, motivo: v.motivo }),
+                      "Devolución registrada",
+                    )
+                  }
                 >
                   Devolver
                 </button>
                 <button
                   className="btn btn-fantasma btn-chico"
-                  onClick={() => {
-                    const motivo = pedir("¿Por qué se conserva como crédito?");
-                    if (motivo) hacer(`/api/panel/sesiones/${x.sesion_id}/conservar-credito`, { motivo }, "Crédito autorizado; ya se puede cerrar la mesa");
-                  }}
+                  onClick={() =>
+                    preguntar(
+                      { titulo: `Guardar ${pesos(x.monto_centavos)} como crédito`, texto: `Autorizas que el saldo a favor de la mesa ${x.mesa} no se devuelva por ahora. Con esto ya se puede cerrar.`, campos: [motivo("Lo usa en su próxima visita", "Se fue sin recogerlo")], boton: "Guardar como crédito" },
+                      `/api/panel/sesiones/${x.sesion_id}/conservar-credito`,
+                      (v) => v,
+                      "Crédito autorizado; ya se puede cerrar la mesa",
+                    )
+                  }
                 >
                   Conservar crédito
                 </button>
@@ -162,8 +187,8 @@ function BandejaPagos() {
               <div className="fila">
                 <span>Folio <span className="mono">{p.folio}</span> · se esperaba <b className="mono">{pesos(p.total_centavos)}</b></span>
                 <span className="fila" style={{ gap: 8 }}>
-                  <button className="btn btn-contorno btn-chico" onClick={() => { const m = pedir("Motivo (se vuelve a consultar a pey)"); if (m) hacer(`/api/panel/pagos/${p.id}/resolver`, { accion: "confirmar", motivo: m }, "Pago confirmado"); }}>Confirmar</button>
-                  <button className="btn btn-fantasma btn-chico" onClick={() => { const m = pedir("Motivo. Si entró dinero, queda como saldo a favor."); if (m) hacer(`/api/panel/pagos/${p.id}/resolver`, { accion: "cancelar", motivo: m }, "Pago cancelado"); }}>Cancelar</button>
+                  <button className="btn btn-contorno btn-chico" onClick={() => preguntar({ titulo: `Confirmar el folio ${p.folio}`, texto: "Se vuelve a preguntar a pey. Solo se confirma si el dinero está.", campos: [motivo("Ya lo vi en mi banco")], boton: "Confirmar pago" }, `/api/panel/pagos/${p.id}/resolver`, (v) => ({ accion: "confirmar", ...v }), "Pago confirmado")}>Confirmar</button>
+                  <button className="btn btn-fantasma btn-chico" onClick={() => preguntar({ titulo: `Cancelar el folio ${p.folio}`, texto: "Si entró dinero, no se pierde: queda como saldo a favor de quien pagó.", campos: [motivo("No llegó a mi banco", "Pagó otro monto")], boton: "Cancelar pago", peligro: true }, `/api/panel/pagos/${p.id}/resolver`, (v) => ({ accion: "cancelar", ...v }), "Pago cancelado")}>Cancelar</button>
                 </span>
               </div>
               {p.motivo && <span className="pequeno suave">{p.motivo}</span>}
@@ -184,11 +209,22 @@ function BandejaPagos() {
                   <button
                     key={estado}
                     className="btn btn-contorno btn-chico"
-                    onClick={() => {
-                      const motivo = pedir(estado === "resuelta" ? "¿Cómo se resolvió? (p. ej., se devolvió por SPEI)" : "¿Por qué se descarta?");
-                      const referencia = motivo && pedir("Referencia (folio de devolución, ticket de soporte…)");
-                      if (referencia) hacer(`/api/panel/incidencias/${i.id}/resolver`, { estado, motivo, referencia }, "Listo");
-                    }}
+                    onClick={() =>
+                      preguntar(
+                        {
+                          titulo: estado === "resuelta" ? "Marcar como resuelto" : "Descartar este aviso",
+                          texto: `${i.monto_centavos != null ? pesos(i.monto_centavos) : "Un monto que pey no aclaró"}. No mueve dinero: solo queda registrado qué hiciste.`,
+                          campos: [
+                            { nombre: "motivo", etiqueta: estado === "resuelta" ? "Cómo se resolvió" : "Por qué se descarta", sugerencias: estado === "resuelta" ? ["Se devolvió por SPEI", "Se cobró en otra mesa"] : ["Era una prueba", "No es de este restaurante"] },
+                            { nombre: "referencia", etiqueta: "Referencia (folio o ticket de soporte)" },
+                          ],
+                          boton: estado === "resuelta" ? "Marcar resuelto" : "Descartar",
+                        },
+                        `/api/panel/incidencias/${i.id}/resolver`,
+                        (v) => ({ estado, ...v }),
+                        "Listo",
+                      )
+                    }
                   >
                     {estado === "resuelta" ? "Resolver" : "Descartar"}
                   </button>
@@ -205,7 +241,7 @@ function BandejaPagos() {
           {b.sesiones_por_ajustar.map((s) => (
             <div key={s.id} className="fila">
               <span>Cuenta <span className="mono">{s.folio}</span>{s.cerrada_en && <> · cerrada {new Date(s.cerrada_en).toLocaleString("es-MX")}</>}</span>
-              <button className="btn btn-contorno btn-chico" onClick={() => { const m = pedir("¿Qué se hizo con ese dinero?"); if (m) hacer(`/api/panel/sesiones/${s.id}/ajuste-revisado`, { motivo: m }, "Marcado como revisado"); }}>Marcar revisado</button>
+              <button className="btn btn-contorno btn-chico" onClick={() => preguntar({ titulo: `Revisar la cuenta ${s.folio}`, texto: "Entró dinero cuando ya estaba cerrada. Anota qué se hizo con él.", campos: [motivo("Se devolvió al cliente", "Queda como propina", "Queda como crédito")], boton: "Marcar revisado" }, `/api/panel/sesiones/${s.id}/ajuste-revisado`, (v) => v, "Marcado como revisado")}>Marcar revisado</button>
             </div>
           ))}
         </div>

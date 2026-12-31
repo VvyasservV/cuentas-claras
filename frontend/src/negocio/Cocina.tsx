@@ -125,13 +125,14 @@ export default function Cocina() {
               <div className="pila">
                 {lista.map((t) => {
                   const m = minutos(t.enviada_en, ahora);
+                  const todoCancelado = t.items.length > 0 && t.items.every((i) => i.cancelado);
                   return (
                     <article key={t.id} className={`comanda${m >= 20 ? " tarde" : m >= 10 ? " atento" : ""}`}>
                       <header className="fila">
                         <span className="comanda-mesa">{config.marca.textos.palabra_mesa} {t.mesa}</span>
                         <span className="comanda-tiempo mono">{m} min</span>
                       </header>
-                      <span className="pequeno suave">Ronda {t.numero}</span>
+                      <span className="pequeno suave">Ronda {t.numero}{todoCancelado && " · cancelada, no la prepares"}</span>
                       <ul>
                         {t.items.map((i) => (
                           <li key={i.id} className={i.cancelado ? "cancelado" : ""}>
@@ -145,10 +146,11 @@ export default function Cocina() {
                       </ul>
                       <footer className="fila">
                         <button className="btn btn-fantasma btn-chico" onClick={() => imprimir(t)} aria-label="Imprimir comanda">Imprimir</button>
-                        {col.estado !== "nuevo" && (
+                        {!todoCancelado && col.estado !== "nuevo" && (
                           <button className="btn btn-fantasma btn-chico" onClick={() => mover(t, col.estado === "listo" ? "preparando" : "nuevo")}>Regresar</button>
                         )}
-                        {col.accion && (
+                        {todoCancelado && <button className="btn btn-contorno btn-chico" onClick={() => mover(t, "entregado")}>Enterado</button>}
+                        {!todoCancelado && col.accion && (
                           <button className="btn btn-primario btn-chico" onClick={() => mover(t, col.siguiente!)}>
                             {col.accion}
                           </button>

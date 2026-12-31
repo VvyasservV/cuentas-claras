@@ -67,6 +67,15 @@ async def sesion_activa(db: AsyncSession, mesa_id: uuid.UUID, bloquear: bool = F
     return await db.scalar(q)
 
 
+async def se_movio_de(db: AsyncSession, sesion: SesionMesa, mesa_id: uuid.UUID) -> bool:
+    """¿El personal cambió esta cuenta desde esa mesa? Distingue un QR viejo de sentarse en otra mesa."""
+    return bool(await db.scalar(
+        select(Auditoria.id)
+        .where(Auditoria.sesion_id == sesion.id, Auditoria.accion == "mover_mesa", Auditoria.antes["mesa_id"].astext == str(mesa_id))
+        .limit(1)
+    ))
+
+
 async def _bloquear_mesa(db: AsyncSession, mesa_id: uuid.UUID) -> Mesa:
     """Serializa aperturas de la misma mesa: dos escaneos al mismo tiempo no abren dos sesiones."""
     mesa = await db.scalar(select(Mesa).where(Mesa.id == mesa_id).with_for_update())

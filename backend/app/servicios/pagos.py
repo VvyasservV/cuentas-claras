@@ -24,6 +24,7 @@ from typing import Any
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.dinero import pesos
 from app.modelos import AplicacionPago, Comensal, Item, MovimientoSaldo, Pago, Porcion, SesionMesa
 from app.servicios import consumo, division, reparto
 from app.servicios.sesiones import Actor, ErrorSesion, auditar, bloquear_sesion
@@ -50,9 +51,12 @@ class Solicitud:
     personas: int | None = None
     propina_porcentaje: int | None = None
     propina_monto: int | None = None
+    canal: str = "qr"
 
     def huella(self, referencia: str | None = None) -> str:
         datos = {k: (str(v) if isinstance(v, uuid.UUID) else v) for k, v in asdict(self).items()}
+        if self.canal == "qr":
+            del datos["canal"]  # igual que antes de que hubiera otro canal
         if referencia:
             datos["referencia"] = referencia
         return hashlib.sha256(json.dumps(datos, sort_keys=True).encode()).hexdigest()
@@ -149,7 +153,7 @@ async def reservar(
     if solicitud.metodo == "saldo":
         disponible = await saldo_a_favor(db, sesion.id, solicitud.pagador_id)
         if plan.consumo > disponible:
-            raise ErrorPago(f"El saldo a favor ({disponible}) no alcanza para {plan.consumo}")
+            raise ErrorPago(f"El saldo a favor es de {pesos(disponible)} y no alcanza para {pesos(plan.consumo)}")
 
     manual = solicitud.metodo != "codi"
     pago = Pago(
@@ -158,6 +162,7 @@ async def reservar(
         pagador_id=solicitud.pagador_id,
         beneficiario_id=solicitud.beneficiario_id,
         metodo=solicitud.metodo,
+        canal=solicitud.canal,
         opcion=solicitud.opcion,
         division_id=division_id,
         monto_consumo_centavos=plan.consumo,
@@ -194,6 +199,10 @@ async def reservar(
     return pago, True
 
 
+async def ya_pedido(db: AsyncSession, restaurante_id: uuid.UUID, idempotency_key: str) -> bool:
+    return bool(await db.scalar(select(Pago.id).where(Pago.restaurante_id == restaurante_id, Pago.idempotency_key == idempotency_key)))
+
+
 def _misma_operacion(previo: Pago, solicitud: Solicitud, huella: str) -> bool:
     if previo.idempotency_hash is not None:
         return previo.idempotency_hash == huella
@@ -222,11 +231,11 @@ async def bloquear_pago(db: AsyncSession, pago_id: uuid.UUID) -> tuple[SesionMes
     return sesion, pago
 
 
-async def cobro_creado(db: AsyncSession, pago_id: uuid.UUID, *, pey_cobro_id: str, qr_string: str, qr_image: str | None, vigencia_s: int) -> Pago:
-    """pey entregó el QR: creando_cobro → pendiente."""
+async def cobro_creado(db: AsyncSession, pago_id: uuid.UUID, *, pey_cobro_id: str, qr_string: str | None, qr_image: str | None, vigencia_s: int) -> Pago:
+    """pey aceptó el cobro: creando_cobro → pendiente."""
     _, pago = await bloquear_pago(db, pago_id)
     if pago.estado != "creando_cobro":
-        raise ErrorPago(f"El pago está {pago.estado}, no esperando su QR")
+        raise ErrorPago(f"El pago está {pago.estado}, no esperando su cobro")
     pago.estado = "pendiente"
     pago.pey_cobro_id = pey_cobro_id
     pago.qr_string = qr_string
@@ -359,11 +368,13 @@ def resumen(pago: Pago, con_qr: bool = False) -> dict[str, Any]:
         "folio": pago.folio,
         "estado": pago.estado,
         "metodo": pago.metodo,
+        "canal": pago.canal,
         "monto_consumo_centavos": pago.monto_consumo_centavos,
         "propina_centavos": pago.propina_centavos,
         "total_centavos": pago.total_centavos,
         "sobrante_centavos": pago.sobrante_centavos,
         "expira_en": pago.expira_en.isoformat() if pago.expira_en else None,
+        "pagado_en": pago.pagado_en.isoformat() if pago.pagado_en else None,
         "motivo": pago.motivo,
     }
     if con_qr and pago.estado == "pendiente":  # el QR solo lo ve quien paga
@@ -392,7 +403,7 @@ async def devolver(
         raise ErrorPago("Esa referencia ya se usó en otra devolución", 422)
     disponible = await saldo_a_favor(db, sesion.id, comensal_id)
     if monto > disponible:
-        raise ErrorPago(f"Solo hay {disponible} de saldo a favor para devolver")
+        raise ErrorPago(f"Solo hay {pesos(disponible)} de saldo a favor para devolver")
     mov = MovimientoSaldo(
         restaurante_id=restaurante_id, sesion_id=sesion.id, comensal_id=comensal_id, tipo="devolucion",
         monto_centavos=-monto, referencia=referencia, motivo=motivo, staff_id=staff_id,

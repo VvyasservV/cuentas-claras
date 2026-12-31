@@ -61,3 +61,12 @@ it("avisa si se queda sin conexión", async () => {
   expect(screen.getByRole("alert").textContent).toContain("Sin conexión");
   vi.useRealTimers();
 });
+
+it("una ronda cancelada completa se quita con «Enterado»", async () => {
+  await act(async () => {
+    FuenteFalsa.ultima().mandar("item.cancelado", { ronda_id: "a", item_id: "a-1" });
+    FuenteFalsa.ultima().mandar("item.cancelado", { ronda_id: "a", item_id: "a-2" });
+  });
+  expect(screen.queryByRole("button", { name: "Empezar" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Enterado" })).toBeTruthy();
+});

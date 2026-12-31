@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { api, ErrorApi, SIN_SESION } from "../api";
 import { useAviso } from "../ui/comun";
+import { ProveedorPreguntas } from "../ui/Preguntar";
 import Cocina from "./Cocina";
 import { ProveedorNegocio, useNegocio, type Yo } from "./contexto";
 import Mesero from "./Mesero";
@@ -45,6 +46,7 @@ function Marco({ children, salir }: { children: React.ReactNode; salir: () => vo
   };
   return (
     <div className="negocio" style={{ ["--acento" as string]: config.marca.colores.acento, ["--sobre-acento" as string]: config.marca.colores.sobre_acento }}>
+      <ProveedorPreguntas>
       <aside className="riel">
         <div className="riel-marca">
           <span className="logo-cc">CC</span>
@@ -64,6 +66,7 @@ function Marco({ children, salir }: { children: React.ReactNode; salir: () => vo
         </div>
       </aside>
       <main className="contenido">{children}</main>
+      </ProveedorPreguntas>
     </div>
   );
 }

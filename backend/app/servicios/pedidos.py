@@ -14,6 +14,7 @@ from typing import Any
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.dinero import pesos
 from app.modelos import AplicacionPago, Comensal, Item, Mesa, MovimientoSaldo, Pago, Platillo, Porcion, PropuestaReparto, Restaurante, Ronda, SesionMesa, UsuarioStaff
 from app.servicios import consumo, reparto, tiempo_real
 from app.servicios.sesiones import Actor, ErrorSesion, auditar, bloquear_sesion, cambio
@@ -80,7 +81,10 @@ async def revisar_reparto(db: AsyncSession, item: Item, participantes: list[tupl
     try:
         return reparto.validar_cambio_participantes(consumo.importe_item(item), ordenados(participantes), comprometido)
     except reparto.ErrorReparto as e:
-        raise ErrorSesion("Alguien ya pagó o está pagando su parte de este platillo, así que no se puede repartir así", 409) from e
+        nuevas = reparto.porciones_de_item(consumo.importe_item(item), ordenados(participantes))
+        quien, monto = next((c, m) for c, m in comprometido.items() if m > nuevas.get(c, 0))
+        alias = (await db.get(Comensal, quien)).alias
+        raise ErrorSesion(f"{alias} ya pagó o está pagando {pesos(monto)} de este platillo; no se puede repartir así", 409) from e
 
 
 async def _recalcular_porciones(db: AsyncSession, item: Item, participantes: list[tuple[uuid.UUID, int]] | None = None) -> None:
@@ -323,9 +327,13 @@ async def cambiar_estado_ronda(db: AsyncSession, staff: UsuarioStaff, ronda_id: 
         raise ErrorSesion("Esa ronda no existe", 404)
     sesion = await bloquear_sesion(db, ronda.sesion_id, staff.restaurante_id)
     await db.refresh(ronda, with_for_update=True)
-    if estado not in (SIGUIENTE.get(ronda.estado), ANTERIOR.get(ronda.estado)):
+    # Si cancelaron todo lo que llevaba no hay nada que preparar ni entregar: cocina la quita del tablero.
+    vacia = estado == "entregado" and not await db.scalar(
+        select(Item.id).where(Item.ronda_id == ronda.id, Item.cancelado.is_(False)).limit(1)
+    )
+    if not vacia and estado not in (SIGUIENTE.get(ronda.estado), ANTERIOR.get(ronda.estado)):
         raise ErrorSesion(f"No se puede pasar de {ronda.estado} a {estado}")
-    if estado == "entregado" and staff.rol == "cocina":
+    if estado == "entregado" and staff.rol == "cocina" and not vacia:
         raise ErrorSesion("El mesero marca la entrega", 403)
     ronda.estado = estado
     ronda.estado_cambiado_en = datetime.now(timezone.utc)

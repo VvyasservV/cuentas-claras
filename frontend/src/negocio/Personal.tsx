@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { useAviso } from "../ui/comun";
+import { usePreguntar } from "../ui/Preguntar";
 import { useNegocio, type Yo } from "./contexto";
 
 type Persona = { id: string; nombre: string; email: string; rol: Yo["rol"]; activo: boolean };
@@ -10,6 +11,7 @@ const CLAVE = { type: "password", minLength: 10, maxLength: 200, autoComplete: "
 export default function Personal() {
   const { yo } = useNegocio();
   const aviso = useAviso();
+  const preguntar = usePreguntar();
   const [gente, setGente] = useState<Persona[] | null>(null);
   const [abierta, setAbierta] = useState<string | null>(null); // id de la persona, o "alta"
   const [enviando, setEnviando] = useState(false);
@@ -85,8 +87,20 @@ export default function Personal() {
                     className={`btn btn-contorno${p.activo ? " enlace-peligro" : ""}`}
                     disabled={enviando}
                     onClick={() => {
-                      if (p.activo && !window.confirm(`${p.nombre} saldrá de todos sus dispositivos y no podrá volver a entrar. ¿Quitarle el acceso?`)) return;
-                      hacer(`/api/panel/personal/${p.id}`, "PATCH", { activo: !p.activo }, p.activo ? "Ya no tiene acceso" : "Ya puede entrar de nuevo");
+                      if (p.activo)
+                        return preguntar({
+                          titulo: `Quitar el acceso a ${p.nombre}`,
+                          texto: "Sale de todos sus dispositivos y no puede volver a entrar. Se lo puedes devolver después.",
+                          boton: "Quitar acceso",
+                          peligro: true,
+                          hacer: async () => {
+                            await api(`/api/panel/personal/${p.id}`, { method: "PATCH", json: { activo: false } });
+                            aviso("Ya no tiene acceso");
+                            setAbierta(null);
+                            await cargar();
+                          },
+                        });
+                      hacer(`/api/panel/personal/${p.id}`, "PATCH", { activo: true }, "Ya puede entrar de nuevo");
                     }}
                   >
                     {p.activo ? "Quitar acceso" : "Devolver acceso"}

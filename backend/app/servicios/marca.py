@@ -64,7 +64,7 @@ class Colores(BaseModel):
     fondo: str = "#F4EDE1"
     superficie: str = "#FFFBF4"
     tinta: str = "#1C1A17"
-    acento: str = "#D9481C"
+    acento: str = "#C03C14"
     sobre_acento: str = "#FFF6EE"
     # Opcionales: si van vacíos se derivan de los de arriba.
     precio: str | None = None
@@ -85,8 +85,8 @@ class Colores(BaseModel):
         av = []
         if contraste(self.tinta, self.fondo) < 4.5 or contraste(self.tinta, self.superficie) < 4.5:
             av.append("El texto no se lee bien sobre el fondo o las tarjetas")
-        if contraste(self.sobre_acento, self.acento) < 3:
-            av.append("El texto de los botones casi no se ve sobre el acento")
+        if contraste(self.sobre_acento, self.acento) < 4.5:
+            av.append("El texto de los botones no se lee bien sobre el acento")
         return av
 
 

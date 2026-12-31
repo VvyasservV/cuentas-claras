@@ -2,12 +2,12 @@
 .negocio {
   --fondo: #f3f1ec; --superficie: #ffffff; --superficie-2: #ebe8e1; --tinta: #17181a; --tinta-suave: #62656b;
   --linea: #e0ddd5; --acento-suave: color-mix(in oklab, var(--acento) 12%, #fff);
-  --exito: #23784a; --aviso: #a86b0c; --peligro: #b3261e; --radio-tarjeta: 14px; --radio-boton: 10px;
+  --exito: #1e6b41; --aviso: #7d5008; --peligro: #b3261e; --radio-tarjeta: 14px; --radio-boton: 10px;
   --f-display: "Instrument Serif", Georgia, serif; --f-texto: "Figtree", system-ui, sans-serif;
   display: grid; grid-template-columns: 224px 1fr; min-height: 100dvh; background: var(--fondo); color: var(--tinta);
 }
 .negrita { font-weight: 600; }
-.tachado { text-decoration: line-through; opacity: 0.5; }
+.tachado { text-decoration: line-through; color: var(--tinta-suave); }
 .cargando-negocio { min-height: 100dvh; background: #f3f1ec; }
 
 .riel { background: #17181a; color: #e9e7e2; display: flex; flex-direction: column; padding: 20px 14px; gap: 26px; position: sticky; top: 0; height: 100dvh; }
@@ -23,7 +23,8 @@
 .riel-pie .btn-fantasma { color: #a9aab0; justify-self: start; padding: 0; min-height: 28px; }
 .estado-impresora { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--peligro); }
 .riel .estado-impresora { color: #ff8b7e; }
-.estado-impresora.ok, .riel .estado-impresora.ok { color: #4fc27d; }
+.estado-impresora.ok { color: var(--exito); }
+.riel .estado-impresora.ok { color: #4fc27d; }
 .contenido { min-width: 0; }
 
 /* Login */
@@ -52,7 +53,7 @@
 .comanda li { display: grid; grid-template-columns: 34px 1fr; gap: 8px; font-size: 18px; font-weight: 600; line-height: 1.25; }
 .comanda li .cant { display: grid; place-items: center; height: 28px; border-radius: 8px; background: var(--superficie-2); font-size: 16px; }
 .comanda li em { display: block; font-style: normal; font-weight: 600; font-size: 14px; color: #ffcf70; margin-top: 2px; }
-.comanda li.cancelado { opacity: 0.4; text-decoration: line-through; }
+.comanda li.cancelado, .comanda li.cancelado em { color: var(--tinta-suave); text-decoration: line-through; }
 .comanda footer { gap: 6px; justify-content: flex-end; margin-top: 4px; }
 .comanda footer .btn-fantasma { color: var(--tinta-suave); margin-right: auto; }
 .comanda footer .btn-fantasma + .btn-fantasma { margin-right: 0; }

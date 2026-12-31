@@ -23,7 +23,7 @@ from app.servicios.cobros import FabricaPey, _cerrar, marcar_llave
 from app.servicios.consumo import MARGEN_CREANDO
 from app.servicios.pagos import ErrorPago
 from app.servicios.pey import RespuestaDesconocida, es_llave, es_pasajero
-from app.servicios.transacciones import ERRORES_PEY, SISTEMA, aplicar_pagadas, aplicar_transaccion, avisar, monto, pagadas_del_qr
+from app.servicios.transacciones import ERRORES_PEY, SISTEMA, aplicar_pagadas, aplicar_transaccion, avisar, monto, pagadas_del_cobro
 
 log = logging.getLogger("cuentas.conciliacion")
 
@@ -97,7 +97,7 @@ def _espera(vencido_hace: timedelta) -> timedelta:
     return min(max(vencido_hace / 4, ESPERA_MIN), ESPERA_MAX)
 
 
-async def _tomar_turno(fabrica: async_sessionmaker[AsyncSession]) -> list[tuple[uuid.UUID, uuid.UUID, str]]:
+async def _tomar_turno(fabrica: async_sessionmaker[AsyncSession]) -> list[tuple[uuid.UUID, uuid.UUID, str, str]]:
     """Aparta los cobros vencidos que ya toca consultar.
 
     El turno se guarda en la fila, no en un candado: dos servidores no consultan el mismo cobro, no
@@ -116,7 +116,7 @@ async def _tomar_turno(fabrica: async_sessionmaker[AsyncSession]) -> list[tuple[
             update(Pago)
             .where(Pago.id.in_(elegidos.scalar_subquery()))
             .values(proximo_intento_en=ahora + TURNO)
-            .returning(Pago.id, Pago.restaurante_id, Pago.pey_cobro_id)
+            .returning(Pago.id, Pago.restaurante_id, Pago.canal, Pago.pey_cobro_id)
             .execution_options(synchronize_session=False)
         )
         turno = [tuple(f) for f in filas]
@@ -151,8 +151,8 @@ async def _posponer(fabrica: async_sessionmaker[AsyncSession], pago_id: uuid.UUI
     return "en_revision" if rendirse else "sin_respuesta"
 
 
-async def _revisar_vencido(fabrica: async_sessionmaker[AsyncSession], pey_de: FabricaPey, pago_id: uuid.UUID, restaurante_id: uuid.UUID, idc: str) -> str:
-    """QR vencido: antes de marcarlo expirado se pregunta a pey si alguien lo pagó."""
+async def _revisar_vencido(fabrica: async_sessionmaker[AsyncSession], pey_de: FabricaPey, pago_id: uuid.UUID, restaurante_id: uuid.UUID, canal: str, idc: str) -> str:
+    """Cobro vencido: antes de marcarlo expirado se pregunta a pey si alguien lo pagó."""
     async with fabrica() as db:
         restaurante = await db.get(Restaurante, restaurante_id)
     try:
@@ -160,7 +160,7 @@ async def _revisar_vencido(fabrica: async_sessionmaker[AsyncSession], pey_de: Fa
     except ErrorPago as e:
         return await _posponer(fabrica, pago_id, e.mensaje, llave=True)
     try:
-        pagadas = await pagadas_del_qr(cliente, idc)
+        pagadas = await pagadas_del_cobro(cliente, canal, idc)
     except ERRORES_PEY as e:
         log.warning("barrido: no se pudo consultar %s: %s", pago_id, e)
         if es_llave(e):
@@ -217,7 +217,7 @@ async def barrer(fabrica: async_sessionmaker[AsyncSession], pey_de: FabricaPey) 
 
     limite = asyncio.Semaphore(CONSULTAS_A_LA_VEZ)
 
-    async def revisar(turno: tuple[uuid.UUID, uuid.UUID, str]) -> str:
+    async def revisar(turno: tuple[uuid.UUID, uuid.UUID, str, str]) -> str:
         async with limite:
             try:
                 return await _revisar_vencido(fabrica, pey_de, *turno)
@@ -308,7 +308,7 @@ async def _buscar_dinero(fabrica: async_sessionmaker[AsyncSession], pey_de: Fabr
         return None
     cliente = pey_de(restaurante)
     try:
-        pagadas = await pagadas_del_qr(cliente, pago.pey_cobro_id)
+        pagadas = await pagadas_del_cobro(cliente, pago.canal, pago.pey_cobro_id)
     except ERRORES_PEY as e:
         if es_llave(e) or es_pasajero(e) or isinstance(e, RespuestaDesconocida):
             raise ErrorPago("No pudimos consultar este cobro en pey; intenta en un momento", 503) from e

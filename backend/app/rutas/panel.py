@@ -272,6 +272,7 @@ class ConexionPey(BaseModel):
     api_key: str | None = Field(default=None, min_length=10, max_length=300)
     webhook_secret: str | None = Field(default=None, min_length=10, max_length=300)
     vigencia_qr_s: int | None = Field(default=None, ge=360, le=3600)
+    cobro_a_banco: bool | None = None
 
 
 def _estado_pey(r: Restaurante) -> dict:
@@ -281,6 +282,7 @@ def _estado_pey(r: Restaurante) -> dict:
         "llave_rechazada": r.pey_llave_rechazada_en is not None,
         "webhook_url": f"/api/webhooks/pey/{r.id}",
         "vigencia_qr_s": r.vigencia_qr_s,
+        "cobro_a_banco": r.cobro_a_banco,
     }
 
 
@@ -302,8 +304,10 @@ async def conectar_pey(datos: ConexionPey, request: Request, staff: UsuarioStaff
         r.pey_webhook_secret_cifrado = cifrador.cifrar(datos.webhook_secret.strip())
     if datos.vigencia_qr_s:
         r.vigencia_qr_s = datos.vigencia_qr_s
+    if datos.cobro_a_banco is not None:
+        r.cobro_a_banco = datos.cobro_a_banco
     # En auditoría solo queda qué cambió, nunca las llaves.
-    _auditar(db, staff, "pey.conexion", despues={"api_key": bool(datos.api_key), "webhook_secret": bool(datos.webhook_secret), "vigencia_qr_s": datos.vigencia_qr_s})
+    _auditar(db, staff, "pey.conexion", despues={"api_key": bool(datos.api_key), "webhook_secret": bool(datos.webhook_secret), "vigencia_qr_s": datos.vigencia_qr_s, "cobro_a_banco": datos.cobro_a_banco})
     await db.commit()
     return _estado_pey(r)
 

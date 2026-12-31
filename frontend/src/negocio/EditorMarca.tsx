@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { pesos } from "../dinero";
+import { cargarTodas } from "../fuentes";
 import { clasesDe, completar, contraste, FAMILIAS, TEMAS_EJEMPLO, variablesDe, type Colores, type Fuentes, type Marca } from "../tema";
 import { useAviso } from "../ui/comun";
 import { Celebracion, FondoMarca } from "../ui/marca";
@@ -163,6 +164,7 @@ export default function EditorMarca() {
   const setDis = (c: Partial<Marca["diseno"]>) => setM((x) => ({ ...x, diseno: { ...x.diseno, ...c } }));
   const setColor = (k: keyof Colores, v: string | null) => setM((x) => ({ ...x, colores: { ...x.colores, [k]: v } }));
 
+  useEffect(cargarTodas, []); // aquí se comparan todas las tipografías
   useEffect(() => {
     api<{ platillos: (Muestra & { archivado: boolean })[] }>("/api/panel/menu")
       .then((d) => {
@@ -176,7 +178,7 @@ export default function EditorMarca() {
   const c = m.colores;
   const avisos = [
     contraste(c.tinta, c.fondo) < 4.5 || contraste(c.tinta, c.superficie) < 4.5 ? "El texto no se lee bien sobre el fondo o las tarjetas." : "",
-    contraste(c.sobre_acento, c.acento) < 3 ? "El texto de los botones casi no se ve sobre el acento." : "",
+    contraste(c.sobre_acento, c.acento) < 4.5 ? "El texto de los botones no se lee bien sobre el acento. Prueba un acento más oscuro." : "",
     m.fondo.imagen_url && m.fondo.velo < 40 ? "Con un velo tan bajo, la foto de fondo puede tapar el texto." : "",
   ].filter(Boolean);
   const cambiado = JSON.stringify(m) !== JSON.stringify(original);
@@ -426,7 +428,7 @@ function VistaCelular({ marca, nombre, muestras, festejo }: { marca: Marca; nomb
             <p className="pequeno" style={{ color: "var(--tinta-suave)", margin: 0 }}>{marca.textos.subtitulo}</p>
           </div>
           <div className="chips categorias" style={{ position: "static", margin: 0, padding: "4px 0", background: "transparent", backdropFilter: "none", flex: "none" }}>
-            <span className="chip" aria-pressed="true">Entradas</span>
+            <span className="chip" role="button" aria-disabled="true" aria-pressed="true">Entradas</span>
             <span className="chip">Fuertes</span>
             <span className="chip">Bebidas</span>
           </div>

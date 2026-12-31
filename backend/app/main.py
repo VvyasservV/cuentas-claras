@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import mimetypes
 from contextlib import asynccontextmanager
 
 from pathlib import Path
@@ -11,7 +12,7 @@ from sqlalchemy import text
 
 from app import config as cfg_mod, db
 from app.cabeceras import Cabeceras
-from app.rutas import auth, cliente, cocina, imagenes, mesero, panel, personal, webhooks
+from app.rutas import auth, cliente, cocina, desarrollo, imagenes, mesero, panel, personal, webhooks
 from app.servicios import conciliacion, tiempo_real
 from app.servicios.cobros import fabrica_pey
 from app.servicios.sesiones import ErrorSesion
@@ -60,6 +61,8 @@ def crear_app(config: cfg_mod.Config | None = None) -> FastAPI:
     app.include_router(personal.router)
     app.include_router(webhooks.router)
     app.include_router(imagenes.router)
+    if config.pey_modo == "simulado":
+        app.include_router(desarrollo.router)
     _servir_frontend(app, config.frontend_dir)
     return app
 
@@ -72,12 +75,20 @@ def _servir_frontend(app: FastAPI, carpeta: str) -> None:
     indice = raiz / "index.html"
 
     @app.get("/{ruta:path}", include_in_schema=False)
-    async def spa(ruta: str):
+    async def spa(ruta: str, request: Request):
         if ruta.startswith("api/"):
             raise HTTPException(404)
         archivo = (raiz / ruta).resolve()
         if ruta and archivo.is_file() and archivo.is_relative_to(raiz):
             cache = "public, max-age=31536000, immutable" if ruta.startswith("assets/") else "no-cache"
-            return FileResponse(archivo, headers={"Cache-Control": cache})
+            cabeceras = {"Cache-Control": cache}
+            # vite.config.ts deja una copia .gz junto a cada archivo de texto.
+            comprimido = archivo.with_name(archivo.name + ".gz")
+            if comprimido.is_file():
+                cabeceras["Vary"] = "Accept-Encoding"
+                if "gzip" in request.headers.get("accept-encoding", ""):
+                    tipo = mimetypes.guess_type(archivo.name)[0] or "application/octet-stream"
+                    return FileResponse(comprimido, media_type=tipo, headers={**cabeceras, "Content-Encoding": "gzip"})
+            return FileResponse(archivo, headers=cabeceras)
         # Rutas del frontend (/mesa/..., /negocio/...) las resuelve React.
         return FileResponse(indice, headers={"Cache-Control": "no-cache"})

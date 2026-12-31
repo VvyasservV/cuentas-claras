@@ -16,6 +16,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Hashable, Mapping, Sequence
 
+from app.dinero import pesos
+
 
 class ErrorReparto(ValueError):
     """Una operación rompería las reglas del dinero."""
@@ -216,7 +218,7 @@ def planear_pago(
         if monto is None or monto <= 0:
             raise ErrorReparto("otra cantidad necesita un monto positivo")
         if monto > disponible:
-            raise ErrorReparto(f"el monto ({monto}) es mayor al saldo disponible ({disponible})")
+            raise ErrorReparto(f"Lo más que se puede pagar ahora es {pesos(disponible)}")
         aplicaciones = _aplicar_monto(porciones, comensal_id, monto)
 
     consumo = sum(aplicaciones.values())

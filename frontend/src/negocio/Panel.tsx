@@ -1,4 +1,3 @@
-import QRCode from "qrcode";
 import { useEffect, useMemo, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { api } from "../api";
@@ -13,6 +12,7 @@ import EditorMarca from "./EditorMarca";
 import { subirImagen } from "./imagenes";
 import Pagos from "./Pagos";
 import Personal from "./Personal";
+import { usePreguntar } from "../ui/Preguntar";
 
 export default function Panel() {
   const { pathname } = useLocation();
@@ -240,13 +240,19 @@ function EditorMenu() {
     }
   };
 
-  const editarPrecio = (p: PlatilloPanel) => {
-    const v = window.prompt(`Nuevo precio de ${p.nombre}`, (p.precio_centavos / 100).toFixed(2));
-    if (v === null) return;
-    const c = aCentavos(v);
-    if (!c) return aviso("Escribe un precio válido, por ejemplo 85.50", true);
-    intentar(() => api(`/api/panel/platillos/${p.id}`, { method: "PATCH", json: { precio_centavos: c } }), "Precio actualizado. Lo ya pedido conserva su precio.");
-  };
+  const preguntar = usePreguntar();
+  const editarPrecio = (p: PlatilloPanel) =>
+    preguntar({
+      titulo: `Precio de ${p.nombre}`,
+      texto: "Lo que ya se pidió conserva su precio.",
+      campos: [{ nombre: "precio", etiqueta: "Precio nuevo", tipo: "dinero", inicial: (p.precio_centavos / 100).toFixed(2) }],
+      boton: "Guardar precio",
+      hacer: async (v) => {
+        await api(`/api/panel/platillos/${p.id}`, { method: "PATCH", json: { precio_centavos: aCentavos(v.precio) } });
+        aviso("Precio actualizado");
+        await cargar();
+      },
+    });
 
   return (
     <div className="pila menu-editor" style={{ ["--gap" as string]: "22px" }}>
@@ -296,7 +302,7 @@ function EditorMenu() {
                       </label>
                     </td>
                     <td className="der">
-                      <button className="btn btn-fantasma btn-chico" onClick={() => window.confirm(`¿Quitar ${p.nombre} del menú?`) && intentar(() => api(`/api/panel/platillos/${p.id}`, { method: "PATCH", json: { archivado: true } }), "Quitado del menú")}>
+                      <button className="btn btn-fantasma btn-chico" onClick={() => preguntar({ titulo: `Quitar ${p.nombre} del menú`, texto: "Deja de verse en las mesas. Las cuentas que ya lo tienen no cambian.", boton: "Quitar del menú", peligro: true, hacer: async () => { await api(`/api/panel/platillos/${p.id}`, { method: "PATCH", json: { archivado: true } }); aviso("Quitado del menú"); await cargar(); } })}>
                         Quitar
                       </button>
                     </td>
@@ -328,15 +334,18 @@ function EditorMenu() {
       <button
         className="btn btn-fantasma btn-chico"
         style={{ alignSelf: "flex-start" }}
-        onClick={async () => {
-          if (!window.confirm("Se borran las imágenes que no están en ningún platillo ni en la marca. No se pueden recuperar. ¿Borrarlas?")) return;
-          try {
-            const { borradas } = await api<{ borradas: number }>("/api/panel/imagenes/sin-uso", { method: "DELETE" });
-            aviso(borradas === 0 ? "No hay imágenes sin usar" : borradas === 1 ? "Se borró 1 imagen" : `Se borraron ${borradas} imágenes`);
-          } catch (e) {
-            aviso(e instanceof Error ? e.message : "No se pudo", true);
-          }
-        }}
+        onClick={() =>
+          preguntar({
+            titulo: "Borrar las imágenes sin usar",
+            texto: "Son las que no están en ningún platillo ni en la marca. No se pueden recuperar.",
+            boton: "Borrar imágenes",
+            peligro: true,
+            hacer: async () => {
+              const { borradas } = await api<{ borradas: number }>("/api/panel/imagenes/sin-uso", { method: "DELETE" });
+              aviso(borradas === 0 ? "No hay imágenes sin usar" : borradas === 1 ? "Se borró 1 imagen" : `Se borraron ${borradas} imágenes`);
+            },
+          })
+        }
       >
         Borrar imágenes sin usar
       </button>
@@ -351,7 +360,7 @@ function FotoPlatillo({ p, cambiar }: { p: PlatilloPanel; cambiar: (url: string 
     if (!f) return;
     setSubiendo(true);
     try {
-      cambiar(await subirImagen(f, 1000));
+      cambiar(await subirImagen(f, 1000, true));
     } catch (e) {
       aviso(e instanceof Error ? e.message : "No se pudo subir", true);
     } finally {
@@ -380,6 +389,7 @@ type MesaPanel = { id: string; numero: string; qr_token: string; activa: boolean
 function EditorMesas() {
   const { config } = useNegocio();
   const aviso = useAviso();
+  const preguntar = usePreguntar();
   const [mesas, setMesas] = useState<MesaPanel[]>([]);
   const [qrs, setQrs] = useState<Record<string, string>>({});
   const [numero, setNumero] = useState("");
@@ -388,9 +398,7 @@ function EditorMesas() {
     cargar();
   }, []);
   useEffect(() => {
-    Promise.all(mesas.map(async (m) => [m.id, await QRCode.toDataURL(`${location.origin}/mesa/${m.qr_token}`, { margin: 1, width: 320, color: { dark: "#1C1A17", light: "#FFFFFF" } })] as const)).then((pares) =>
-      setQrs(Object.fromEntries(pares)),
-    );
+    import("qrcode").then(({ default: q }) => Promise.all(mesas.map(async (m) => [m.id, await q.toDataURL(`${location.origin}/mesa/${m.qr_token}`, { margin: 1, width: 320, color: { dark: "#1C1A17", light: "#FFFFFF" } })] as const))).then((pares) => setQrs(Object.fromEntries(pares)));
   }, [mesas]);
 
   const palabra = config.marca.textos.palabra_mesa;
@@ -425,11 +433,18 @@ function EditorMesas() {
             <figcaption className="pequeno" style={{ color: "var(--tinta)" }}>Escanea, pidan juntos y paga tu parte con CoDi</figcaption>
             <button
               className="btn btn-fantasma btn-chico no-imprimir"
-              onClick={async () => {
-                if (!window.confirm(`El QR actual de ${palabra} ${m.numero} dejará de funcionar. ¿Generar uno nuevo?`)) return;
-                await api(`/api/panel/mesas/${m.id}/nuevo-qr`, { method: "POST" });
-                cargar();
-              }}
+              onClick={() =>
+                preguntar({
+                  titulo: `QR nuevo para ${palabra.toLowerCase()} ${m.numero}`,
+                  texto: "El que está impreso deja de funcionar. Tendrás que imprimir y cambiar el nuevo.",
+                  boton: "Generar QR nuevo",
+                  peligro: true,
+                  hacer: async () => {
+                    await api(`/api/panel/mesas/${m.id}/nuevo-qr`, { method: "POST" });
+                    await cargar();
+                  },
+                })
+              }
             >
               Generar QR nuevo
             </button>

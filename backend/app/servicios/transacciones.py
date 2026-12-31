@@ -36,8 +36,8 @@ def _metadata_externa(tx: dict[str, Any]) -> dict[str, Any]:
 
 
 async def _buscar_pago(db: AsyncSession, restaurante_id: uuid.UUID, tx: dict[str, Any], codi_id: str | None) -> Pago | None:
-    """Empareja por el IDC del QR o por el pago_id que mandamos en la metadata. Solo del mismo restaurante."""
-    candidatos = [c for c in (codi_id, tx.get("payableId")) if c]
+    """Empareja por el IDC del QR, por la transacción (cobro al banco) o por el pago_id que mandamos en la metadata. Solo del mismo restaurante."""
+    candidatos = [c for c in (codi_id, tx.get("payableId"), str(tx["id"])) if c]
     condiciones = [Pago.pey_cobro_id.in_(candidatos)] if candidatos else []
     try:
         pago_id = _metadata_externa(tx).get("pago_id")
@@ -143,9 +143,9 @@ async def aplicar_pagadas(fabrica: async_sessionmaker[AsyncSession], restaurante
     return resultados
 
 
-async def pagadas_del_qr(cliente: ClientePey, idc: str) -> list[dict[str, Any]]:
-    """Todas las transacciones pagadas de un QR; pueden ser varias si se escaneó más de una vez."""
-    transacciones = await cliente.transacciones_qr(idc)
+async def pagadas_del_cobro(cliente: ClientePey, canal: str, cobro_id: str) -> list[dict[str, Any]]:
+    """Las transacciones pagadas de un cobro. Un QR puede tener varias; uno al banco es una sola."""
+    transacciones = [await cliente.transaccion(cobro_id)] if canal == "banco" else await cliente.transacciones_qr(cobro_id)
     if not all(isinstance(t, dict) for t in transacciones):
         raise RespuestaDesconocida("pey mandó una transacción que no se entiende")
     return [t for t in transacciones if str(t.get("status", "")).upper() == "PAID"]

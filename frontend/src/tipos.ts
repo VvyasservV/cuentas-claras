@@ -63,6 +63,8 @@ export type PagoResumen = {
   folio: number;
   estado: "creando_cobro" | "pendiente" | "pagado" | "expirado" | "cancelado" | "fallido" | "en_revision";
   metodo: string;
+  canal: "qr" | "banco";
+  pagado_en: string | null;
   monto_consumo_centavos: number;
   propina_centavos: number;
   total_centavos: number;

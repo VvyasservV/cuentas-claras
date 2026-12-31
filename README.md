@@ -75,10 +75,23 @@ cd frontend
 npm ci
 npm run dev      # http://localhost:5173, manda /api al backend en :8000
 npm test         # pruebas de la interfaz
+npm run build && npm run presupuesto   # el JS del comensal no pasa de 90 kB
+```
+
+Las de navegador recorren la app completa a 375 px y revisan accesibilidad con axe. Necesitan la app corriendo con `DEMO=1`, `PEY_MODO=simulado` y `COOKIES_SEGURAS=0`:
+
+```bash
+npx playwright install chromium
+E2E_URL=http://127.0.0.1:8000 DEMO_CLAVE_DUENO=... npm run e2e
 ```
 
 - Comensal: `/mesa/<qr_token>` (celular).
 - Negocio: `/negocio` (mesero, cocina y panel del dueño).
+
+El dueño puede encender **Panel → Pagos → Mandar el cobro al banco del cliente**: quien paga recibe
+una notificación en su app del banco y no necesita otro teléfono para escanear. Viene apagado; antes
+de encenderlo conviene hacer un cobro de $1 con un banco real. El número de celular no se guarda.
+Con `PEY_MODO=simulado` la pantalla de pago trae un botón para simular que el banco confirmó.
 
 La marca de cada restaurante (colores, letra, forma, textos, propinas, logo) se edita en
 **Panel → Marca** y llega a los celulares al instante. Las impresoras térmicas ESC/POS de 58 u
