@@ -2,7 +2,7 @@ import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import "./estilos.css";
 import { aplicarMarca, MARCA_BASE } from "./tema";
-import { ProveedorAvisos } from "./ui/comun";
+import { Carga, ProveedorAvisos } from "./ui/comun";
 
 aplicarMarca(MARCA_BASE);
 
@@ -12,7 +12,7 @@ const Pagina = lazy(() => (location.pathname.startsWith("/mesa/") ? import("./cl
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <ProveedorAvisos>
-      <Suspense fallback={<div className="cargando" role="status" aria-label="Cargando" />}>
+      <Suspense fallback={<Carga />}>
         <Pagina />
       </Suspense>
     </ProveedorAvisos>

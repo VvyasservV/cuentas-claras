@@ -1,0 +1,461 @@
+[
+ {
+  "nombre": "Cocina de casa",
+  "marca": {
+   "colores": {
+    "fondo": "#F4EDE1",
+    "superficie": "#FFFBF4",
+    "tinta": "#1C1A17",
+    "acento": "#C03C14",
+    "sobre_acento": "#FFF6EE"
+   },
+   "fuentes": "clasica",
+   "radio": "redondo"
+  }
+ },
+ {
+  "nombre": "Taquería de noche",
+  "marca": {
+   "colores": {
+    "fondo": "#141210",
+    "superficie": "#1F1C19",
+    "tinta": "#F6EFE3",
+    "acento": "#F2B705",
+    "sobre_acento": "#141210",
+    "secundario": "#E4572E"
+   },
+   "fuentes": "moderna",
+   "radio": "suave",
+   "letra": {
+    "titulos": "Bebas Neue"
+   },
+   "estilo": {
+    "titulo_adorno": "marcador",
+    "precio": "etiqueta",
+    "boton_estilo": "relieve",
+    "carga": "puntos",
+    "bienvenida": "persiana",
+    "ventana_fondo": "color"
+   },
+   "diseno": {
+    "foto_forma": "redonda"
+   },
+   "animaciones": {
+    "entrada": "cascada",
+    "tarjetas": "marcar",
+    "celebrar_pago": "emoji",
+    "emoji_celebracion": "🌮"
+   },
+   "fondo": {
+    "patron": "zigzag",
+    "patron_color": "acento",
+    "patron_fuerza": 25
+   }
+  }
+ },
+ {
+  "nombre": "Café de barrio",
+  "marca": {
+   "colores": {
+    "fondo": "#EFE7DA",
+    "superficie": "#FBF7F0",
+    "tinta": "#2B1E16",
+    "acento": "#7A4B2A",
+    "sobre_acento": "#FBF7F0"
+   },
+   "fuentes": "rustica",
+   "radio": "redondo",
+   "estilo": {
+    "carga": "vapor",
+    "tarjeta": "nota",
+    "titulo_adorno": "linea",
+    "foto_filtro": "calido",
+    "ventana": "centrada",
+    "ventana_entrada": "crecer",
+    "bienvenida": "logo"
+   },
+   "animaciones": {
+    "fondo": "vapor",
+    "entrada": "suave"
+   },
+   "fondo": {
+    "patron": "papel"
+   }
+  }
+ },
+ {
+  "nombre": "Barra de sushi",
+  "marca": {
+   "colores": {
+    "fondo": "#F3F1EC",
+    "superficie": "#FFFFFF",
+    "tinta": "#111418",
+    "acento": "#C8102E",
+    "sobre_acento": "#FFFFFF"
+   },
+   "fuentes": "minimal",
+   "radio": "recto",
+   "estilo": {
+    "tarjeta": "sin_fondo",
+    "boton_estilo": "plano",
+    "campo": "linea",
+    "ventana": "completa",
+    "ventana_entrada": "desvanecer",
+    "transicion": "desvanecer",
+    "carga": "plato"
+   },
+   "diseno": {
+    "foto_forma": "cuadrada",
+    "densidad": "amplia",
+    "sombra": "ninguna",
+    "categorias": "subrayado"
+   },
+   "animaciones": {
+    "entrada": "enfocar",
+    "fondo": "petalos",
+    "celebrar_pago": "ninguna"
+   },
+   "fondo": {
+    "patron": "ondas",
+    "patron_fuerza": 30
+   }
+  }
+ },
+ {
+  "nombre": "Trattoria",
+  "marca": {
+   "colores": {
+    "fondo": "#FBF6EC",
+    "superficie": "#FFFFFF",
+    "tinta": "#2A1B14",
+    "acento": "#B3261E",
+    "sobre_acento": "#FFFFFF",
+    "secundario": "#2F6B3A"
+   },
+   "fuentes": "elegante",
+   "radio": "suave",
+   "letra": {
+    "titulos": "Playfair Display"
+   },
+   "estilo": {
+    "titulo_adorno": "rombos",
+    "encabezado": "marco",
+    "precio": "subrayado",
+    "carga": "plato"
+   },
+   "diseno": {
+    "foto_forma": "arco",
+    "alinear_titulos": "centro"
+   },
+   "fondo": {
+    "patron": "mantel",
+    "patron_color": "acento",
+    "patron_fuerza": 35
+   }
+  }
+ },
+ {
+  "nombre": "Marisquería",
+  "marca": {
+   "colores": {
+    "fondo": "#EAF5F6",
+    "superficie": "#FFFFFF",
+    "tinta": "#0E2A33",
+    "acento": "#0B6E80",
+    "sobre_acento": "#FFFFFF",
+    "secundario": "#F08A4B"
+   },
+   "fuentes": "moderna",
+   "radio": "pildora",
+   "letra": {
+    "titulos": "Righteous"
+   },
+   "estilo": {
+    "foto_marco": "doble",
+    "titulo_adorno": "onda",
+    "ventana": "flotante",
+    "boton_mas": "gota",
+    "carga": "barra",
+    "silueta": "ola"
+   },
+   "diseno": {
+    "foto_forma": "nube"
+   },
+   "animaciones": {
+    "fondo": "burbujas",
+    "entrada": "rebote",
+    "celebrar_pago": "globos"
+   },
+   "fondo": {
+    "patron": "ondas",
+    "patron_color": "acento"
+   }
+  }
+ },
+ {
+  "nombre": "Talavera",
+  "marca": {
+   "colores": {
+    "fondo": "#F7FAFF",
+    "superficie": "#FFFFFF",
+    "tinta": "#12213F",
+    "acento": "#1F4FA3",
+    "sobre_acento": "#FFFFFF",
+    "secundario": "#D9A514"
+   },
+   "fuentes": "rustica",
+   "radio": "suave",
+   "letra": {
+    "titulos": "Abril Fatface"
+   },
+   "estilo": {
+    "encabezado": "banda",
+    "titulo_adorno": "puntos",
+    "foto_marco": "linea",
+    "bienvenida": "cortina",
+    "carga": "puntos"
+   },
+   "diseno": {
+    "foto_forma": "hoja"
+   },
+   "fondo": {
+    "patron": "azulejo",
+    "patron_color": "acento",
+    "patron_fuerza": 28
+   }
+  }
+ },
+ {
+  "nombre": "Neón",
+  "marca": {
+   "colores": {
+    "fondo": "#0D0B1A",
+    "superficie": "#18152B",
+    "tinta": "#F4F1FF",
+    "acento": "#FF4FA3",
+    "sobre_acento": "#0D0B1A",
+    "secundario": "#35E0E6"
+   },
+   "fuentes": "urbana",
+   "radio": "redondo",
+   "letra": {
+    "titulos": "Righteous"
+   },
+   "estilo": {
+    "tarjeta": "cristal",
+    "boton_estilo": "brillante",
+    "ventana_fondo": "desenfocado",
+    "ventana": "flotante",
+    "carga": "barra",
+    "bienvenida": "circulo",
+    "silueta": "ola",
+    "avisos": "color"
+   },
+   "diseno": {
+    "tarjetas": "cuadricula",
+    "sombra": "ninguna"
+   },
+   "animaciones": {
+    "fondo": "degradado_vivo",
+    "entrada": "escala",
+    "boton_carrito": "pulso",
+    "celebrar_pago": "chispas"
+   }
+  }
+ },
+ {
+  "nombre": "Diner clásico",
+  "marca": {
+   "colores": {
+    "fondo": "#FFF7E8",
+    "superficie": "#FFFFFF",
+    "tinta": "#22130F",
+    "acento": "#C2183A",
+    "sobre_acento": "#FFFFFF",
+    "secundario": "#137A7F"
+   },
+   "fuentes": "urbana",
+   "radio": "redondo",
+   "letra": {
+    "titulos": "Pacifico"
+   },
+   "estilo": {
+    "boton_estilo": "relieve",
+    "foto_marco": "desfasado",
+    "precio": "etiqueta",
+    "ventana": "boleto",
+    "ventana_entrada": "caer",
+    "carga": "puntos"
+   },
+   "animaciones": {
+    "entrada": "rebote",
+    "tarjetas": "latir"
+   },
+   "fondo": {
+    "patron": "rombos",
+    "patron_fuerza": 30
+   }
+  }
+ },
+ {
+  "nombre": "Panadería dulce",
+  "marca": {
+   "colores": {
+    "fondo": "#FFF3F1",
+    "superficie": "#FFFFFF",
+    "tinta": "#3A1C22",
+    "acento": "#B83A5B",
+    "sobre_acento": "#FFFFFF",
+    "secundario": "#E3A857"
+   },
+   "fuentes": "rustica",
+   "radio": "pildora",
+   "letra": {
+    "titulos": "Caveat"
+   },
+   "estilo": {
+    "foto_marco": "polaroid",
+    "titulo_adorno": "onda",
+    "boton_mas": "gota",
+    "carga": "vapor"
+   },
+   "animaciones": {
+    "entrada": "suave",
+    "celebrar_pago": "globos"
+   },
+   "fondo": {
+    "patron": "confeti",
+    "patron_fuerza": 35
+   }
+  }
+ },
+ {
+  "nombre": "Vegetariano",
+  "marca": {
+   "colores": {
+    "fondo": "#F3F7EC",
+    "superficie": "#FFFFFF",
+    "tinta": "#1D2A17",
+    "acento": "#3F6B2A",
+    "sobre_acento": "#FFFFFF",
+    "secundario": "#C98A1B"
+   },
+   "fuentes": "rustica",
+   "radio": "redondo",
+   "estilo": {
+    "boton_forma": "hoja",
+    "boton_mas": "gota",
+    "titulo_adorno": "linea",
+    "carga": "plato",
+    "transicion": "subir"
+   },
+   "diseno": {
+    "foto_forma": "hoja"
+   },
+   "animaciones": {
+    "entrada": "abrir",
+    "fondo": "petalos"
+   }
+  }
+ },
+ {
+  "nombre": "Cantina",
+  "marca": {
+   "colores": {
+    "fondo": "#2A1510",
+    "superficie": "#3A2019",
+    "tinta": "#FBEBD3",
+    "acento": "#E8A33D",
+    "sobre_acento": "#2A1510",
+    "secundario": "#D8573A"
+   },
+   "fuentes": "rustica",
+   "radio": "recto",
+   "letra": {
+    "titulos": "Cinzel"
+   },
+   "estilo": {
+    "encabezado": "marco",
+    "titulo_adorno": "rombos",
+    "precio": "sello",
+    "boton_forma": "cortado",
+    "ventana": "centrada",
+    "ventana_entrada": "voltear",
+    "carga": "barra"
+   },
+   "diseno": {
+    "alinear_titulos": "centro"
+   },
+   "fondo": {
+    "patron": "ladrillos",
+    "patron_fuerza": 40
+   }
+  }
+ },
+ {
+  "nombre": "Pizarrón",
+  "marca": {
+   "colores": {
+    "fondo": "#22302B",
+    "superficie": "#2B3B35",
+    "tinta": "#F5F5EC",
+    "acento": "#F6D55C",
+    "sobre_acento": "#22302B"
+   },
+   "fuentes": "tecnica",
+   "radio": "suave",
+   "letra": {
+    "titulos": "Permanent Marker"
+   },
+   "estilo": {
+    "tarjeta": "contorno",
+    "titulo_adorno": "marcador",
+    "precio": "sello",
+    "campo": "linea",
+    "carga": "puntos"
+   },
+   "diseno": {
+    "sombra": "ninguna"
+   },
+   "animaciones": {
+    "entrada": "deslizar"
+   },
+   "fondo": {
+    "patron": "cuadricula"
+   }
+  }
+ },
+ {
+  "nombre": "Galería",
+  "marca": {
+   "colores": {
+    "fondo": "#FFFFFF",
+    "superficie": "#FFFFFF",
+    "tinta": "#0F0F0F",
+    "acento": "#0F0F0F",
+    "sobre_acento": "#FFFFFF"
+   },
+   "fuentes": "editorial",
+   "radio": "recto",
+   "estilo": {
+    "tarjeta": "sin_fondo",
+    "boton_estilo": "plano",
+    "campo": "linea",
+    "ventana": "completa",
+    "ventana_entrada": "desvanecer",
+    "foto_gesto": "acercar",
+    "transicion": "desvanecer"
+   },
+   "diseno": {
+    "tarjetas": "grande",
+    "categorias": "subrayado",
+    "sombra": "ninguna",
+    "densidad": "amplia"
+   },
+   "animaciones": {
+    "entrada": "enfocar",
+    "celebrar_pago": "ninguna"
+   }
+  }
+ }
+]

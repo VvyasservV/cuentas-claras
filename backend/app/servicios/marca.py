@@ -15,7 +15,8 @@ from typing import Annotated
 from pydantic import AfterValidator, BaseModel, Field, field_validator
 
 HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
-_URL_IMAGEN = re.compile(r"^(https://\S{1,2000}|/api/imagenes/[0-9a-f-]{36})$")
+# Sin comillas, paréntesis ni diagonales invertidas: la dirección termina dentro de url("…") en CSS.
+_URL_IMAGEN = re.compile(r"^(https://[^\s\"'()\\<>]{1,2000}|/api/imagenes/[0-9a-f-]{36})$")
 
 
 def _url_imagen(v: str) -> str:
@@ -39,6 +40,11 @@ FUENTES = {
     "editorial": {"display": "Instrument Serif", "texto": "Work Sans"},
     "tecnica": {"display": "IBM Plex Mono", "texto": "Figtree"},
 }
+
+# Letras que también se pueden elegir sueltas. Las de adorno solo sirven para títulos.
+SOLO_TITULOS = ("Instrument Serif", "Bricolage Grotesque", "Fraunces", "Pacifico", "Bebas Neue", "Abril Fatface", "Righteous", "Permanent Marker", "Caveat", "Playfair Display", "Cinzel")
+PARA_LEER = ("Figtree", "Work Sans", "IBM Plex Mono", "Nunito", "Lora")
+FAMILIAS = SOLO_TITULOS + PARA_LEER
 
 GIROS = ("restaurante", "taqueria", "cafeteria", "bar", "sushi", "pizzeria", "panaderia", "food_truck", "otro")
 
@@ -97,22 +103,75 @@ class Fondo(BaseModel):
     desenfoque: int = Field(default=0, ge=0, le=24)
     fijo: bool = True  # la imagen se queda quieta al hacer scroll
     degradado: bool = False  # degradado suave entre el fondo y el acento
-    patron: Literal["ninguno", "puntos", "lineas", "cuadricula", "papel"] = "ninguno"
+    degradado_forma: Literal["diagonal", "radial", "amanecer"] = "diagonal"
+    patron: Literal["ninguno", "puntos", "lineas", "cuadricula", "papel", "mantel", "azulejo", "ondas", "zigzag", "rombos", "ladrillos", "rayas", "confeti"] = "ninguno"
+    patron_color: Literal["tinta", "acento", "secundario"] = "tinta"
+    patron_fuerza: int = Field(default=50, ge=10, le=100)
+    patron_tamano: int = Field(default=100, ge=50, le=300)
+
+
+class MarcaAgua(BaseModel):
+    """Va detrás del contenido y tenue: identifica al restaurante sin estorbar para leer ni para escanear."""
+
+    tipo: Literal["ninguna", "logo", "texto", "imagen"] = "ninguna"
+    imagen_url: UrlImagen | None = None
+    texto: str = Field(default="", max_length=40)
+    acomodo: Literal["mosaico", "centro", "esquina"] = "mosaico"
+    opacidad: int = Field(default=8, ge=2, le=25)
+    tamano: int = Field(default=110, ge=40, le=320)
+    giro: int = Field(default=-18, ge=-90, le=90)
+
+
+class Letra(BaseModel):
+    """Vacío: la de la pareja elegida en `fuentes`."""
+
+    titulos: Literal[FAMILIAS] | None = None  # type: ignore[valid-type]
+    texto: Literal[PARA_LEER] | None = None  # type: ignore[valid-type]
+    tamano_titulos: int = Field(default=100, ge=70, le=150)
+    espacio_titulos: int = Field(default=-1, ge=-5, le=20)  # centésimas de em
+
+
+class Estilo(BaseModel):
+    """Detalles que solo cambian cómo se ve. Cada uno se vuelve una clase «e-clave-valor» en la pantalla
+    del comensal (frontend/src/ui/esencia.css). El primer valor es como se veía antes de existir."""
+
+    encabezado: Literal["sencillo", "banda", "marco", "tarjeta"] = "sencillo"
+    logo_forma: Literal["libre", "circulo", "cuadro", "placa"] = "libre"
+    logo_tamano: Literal["medio", "chico", "grande", "enorme"] = "medio"
+    titulo_adorno: Literal["ninguno", "linea", "onda", "puntos", "rombos", "marcador", "cinta"] = "ninguno"
+    tarjeta: Literal["solida", "cristal", "contorno", "relieve", "nota", "sin_fondo"] = "solida"
+    foto_marco: Literal["ninguno", "linea", "doble", "polaroid", "desfasado"] = "ninguno"
+    foto_filtro: Literal["ninguno", "calido", "vivo", "suave", "sepia", "blanco_negro"] = "ninguno"
+    foto_gesto: Literal["ninguno", "acercar", "girar", "respirar"] = "ninguno"
+    precio: Literal["sencillo", "etiqueta", "sello", "subrayado"] = "sencillo"
+    boton_forma: Literal["auto", "pildora", "recto", "cortado", "hoja"] = "auto"
+    boton_estilo: Literal["hundible", "plano", "relieve", "degradado", "brillante"] = "hundible"
+    boton_mas: Literal["circulo", "cuadro", "gota", "rombo"] = "circulo"
+    campo: Literal["caja", "linea", "relleno"] = "caja"
+    ventana: Literal["hoja", "centrada", "flotante", "completa", "boleto"] = "hoja"
+    ventana_entrada: Literal["subir", "crecer", "desvanecer", "voltear", "caer"] = "subir"
+    ventana_fondo: Literal["oscuro", "desenfocado", "color"] = "oscuro"
+    avisos: Literal["oscuro", "color", "claro"] = "oscuro"
+    bienvenida: Literal["ninguna", "logo", "cortina", "circulo", "persiana"] = "ninguna"
+    transicion: Literal["ninguna", "desvanecer", "deslizar", "subir", "acercar"] = "ninguna"
+    carga: Literal["circulo", "puntos", "barra", "logo", "vapor", "plato"] = "circulo"
+    silueta: Literal["brillo", "latido", "ola"] = "brillo"
 
 
 class Animaciones(BaseModel):
-    entrada: Literal["ninguna", "suave", "deslizar", "escala", "rebote", "cascada"] = "suave"
+    entrada: Literal["ninguna", "suave", "deslizar", "escala", "rebote", "cascada", "enfocar", "girar", "abrir"] = "suave"
     velocidad: Literal["lenta", "normal", "rapida"] = "normal"
-    tarjetas: Literal["ninguna", "elevar", "brillo", "inclinar"] = "elevar"
+    tarjetas: Literal["ninguna", "elevar", "brillo", "inclinar", "latir", "marcar"] = "elevar"
     boton_carrito: Literal["ninguna", "pulso", "brillo", "flotar"] = "ninguna"
-    fondo: Literal["ninguna", "degradado_vivo", "burbujas", "destellos"] = "ninguna"
-    celebrar_pago: Literal["ninguna", "confeti", "chispas", "emoji"] = "confeti"
+    fondo: Literal["ninguna", "degradado_vivo", "burbujas", "destellos", "vapor", "petalos", "emoji"] = "ninguna"
+    celebrar_pago: Literal["ninguna", "confeti", "chispas", "emoji", "globos", "logo"] = "confeti"
+    emoji_fondo: str = Field(default="🌶️", max_length=8)
     emoji_celebracion: str = Field(default="🎉", max_length=8)
 
 
 class Diseno(BaseModel):
     tarjetas: Literal["lista", "cuadricula", "grande", "compacta"] = "lista"
-    foto_forma: Literal["cuadrada", "redonda", "ancha"] = "cuadrada"
+    foto_forma: Literal["cuadrada", "redonda", "ancha", "arco", "hoja", "gota", "hexagono", "boleto", "nube"] = "cuadrada"
     foto_lado: Literal["izquierda", "derecha"] = "izquierda"
     densidad: Literal["compacta", "normal", "amplia"] = "normal"
     sombra: Literal["ninguna", "suave", "marcada"] = "suave"
@@ -129,6 +188,9 @@ class Textos(BaseModel):
     subtitulo: str = Field(default="Todo lo que pidan cae en la cuenta de la mesa.", max_length=120)
     palabra_mesa: str = Field(default="Mesa", max_length=20)
     gracias: str = Field(default="¡Gracias por venir!", max_length=80)
+    carrito: str = Field(default="Ver carrito de la mesa", min_length=1, max_length=30)
+    agregar: str = Field(default="Agregar", min_length=1, max_length=20)
+    pie: str = Field(default="", max_length=160)
 
 
 class Marca(BaseModel):
@@ -141,6 +203,9 @@ class Marca(BaseModel):
     fondo: Fondo = Fondo()
     animaciones: Animaciones = Animaciones()
     diseno: Diseno = Diseno()
+    estilo: Estilo = Estilo()
+    letra: Letra = Letra()
+    marca_agua: MarcaAgua = MarcaAgua()
     textos: Textos = Textos()
     propinas: list[int] = Field(default=[0, 10, 15], max_length=5)
     mostrar_fotos: bool = True
@@ -154,7 +219,8 @@ class Marca(BaseModel):
 
     def publica(self) -> dict:
         datos = self.model_dump(mode="json")
-        datos["familias"] = FUENTES[self.fuentes]
+        par = FUENTES[self.fuentes]
+        datos["familias"] = {"display": self.letra.titulos or par["display"], "texto": self.letra.texto or par["texto"]}
         datos["avisos"] = self.colores.avisos()
         return datos
 

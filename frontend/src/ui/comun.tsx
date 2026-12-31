@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { pesos } from "../dinero";
-import { contraste } from "../tema";
+import { contraste, type Marca } from "../tema";
 
 const PALETA = ["#C03C14", "#2F7D4F", "#3B5BA9", "#A23E8C", "#8F5D0C", "#1F7A8C", "#6B4FBB", "#8C5A2B"];
 export const colorDe = (id: string, color?: string | null) => color || PALETA[[...id].reduce((a, c) => a + c.charCodeAt(0), 0) % PALETA.length];
@@ -56,6 +56,16 @@ export function ProveedorAvisos({ children }: { children: ReactNode }) {
   );
 }
 
+/** Espera con la animación del restaurante (ver `carga` en ui/esencia.css). */
+export function Carga({ marca }: { marca?: Marca }) {
+  return (
+    <div className="cargando" role="status" aria-label="Cargando">
+      <i /><i /><i />
+      {marca?.estilo.carga === "logo" && marca.logo_url && <img src={marca.logo_url} alt="" />}
+    </div>
+  );
+}
+
 /** Franja que aparece solo mientras la pantalla no recibe cambios. */
 export function SinConexion({ conectado }: { conectado: boolean }) {
   if (conectado) return null;
@@ -93,6 +103,8 @@ function Dialogo({ cerrar, children, titulo }: { cerrar: () => void; children: R
       onClick={(e) => e.target === e.currentTarget && cerrar()}
     >
       <div className="hoja-contenido">{children}</div>
+      {/* Solo se ve en la ventana de pantalla completa, que no deja un lado libre para tocar. */}
+      <button type="button" className="hoja-cerrar" onClick={cerrar} aria-label="Cerrar ventana">×</button>
     </dialog>
   );
 }

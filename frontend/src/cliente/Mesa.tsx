@@ -1,16 +1,19 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, ErrorApi, useEventos } from "../api";
 import { pesos } from "../dinero";
 import { crearOperacion } from "../operacion";
 import { aplicarMarca, clasesDe, completar, type Marca } from "../tema";
-import { FondoMarca } from "../ui/marca";
+import { FondoMarca } from "../ui/marcaTarde";
 import { ESTADO_RONDA, type Categoria, type Formas, type Item, type Platillo, type Sesion } from "../tipos";
-import { Avatar, Hoja, Progreso, SinConexion, useAviso } from "../ui/comun";
+import { Avatar, Carga, Hoja, Progreso, SinConexion, useAviso } from "../ui/comun";
 import { RepartirItem } from "../ui/Reparto";
 import { PropuestaDivision } from "./Division";
 import Pagar, { guardarComprobante } from "./Pagar";
 import { useAlTitulo, useRuta } from "./ruta";
+import "../ui/menu.css";
 import "./cliente.css";
+import "../ui/marca.css";
+import "../ui/esencia.css";
 
 export type InfoMesa = {
   restaurante: { nombre: string; pide_codigo: boolean };
@@ -27,6 +30,15 @@ export type InfoMesa = {
   menu: Categoria[];
 };
 
+/** La marca de la visita anterior: así la espera ya se ve como el restaurante y no como cualquier app. */
+function marcaGuardada(qr?: string) {
+  try {
+    return completar(JSON.parse(localStorage.getItem(`cc.marca.${qr}`)!).marca);
+  } catch {
+    return undefined;
+  }
+}
+
 export default function Mesa() {
   const { qr, vista, ir } = useRuta();
   const aviso = useAviso();
@@ -34,6 +46,7 @@ export default function Mesa() {
   const [error, setError] = useState<string | null>(null);
   const [sesion, setSesion] = useState<Sesion | null>(null);
   const [acepto, setAcepto] = useState<boolean>();
+  const [previa] = useState(() => marcaGuardada(qr));
 
   const cargar = async () => {
     setError(null);
@@ -41,6 +54,9 @@ export default function Mesa() {
       const d = await api<InfoMesa>(`/api/mesas/${qr}`);
       d.marca = completar(d.marca ?? {});
       aplicarMarca(d.marca);
+      try {
+        localStorage.setItem(`cc.marca.${qr}`, JSON.stringify({ marca: d.marca }));
+      } catch { /* sin espacio: la próxima espera se ve sin la marca */ }
       setInfo(d);
       setSesion(d.sesion);
     } catch (e) {
@@ -51,6 +67,9 @@ export default function Mesa() {
     cargar();
   }, [qr]);
 
+  useLayoutEffect(() => {
+    if (previa) aplicarMarca(previa);
+  }, [previa]);
   useAlTitulo(vista);
 
   const conectado = useEventos(sesion ? `/api/sesiones/${sesion.id}/eventos` : null, (tipo, datos) => {
@@ -65,12 +84,13 @@ export default function Mesa() {
   });
 
   if (error) return <Pantalla><div className="vacio"><h1 className="display">No pudimos abrir la mesa</h1><p className="suave" role="alert">{error}</p><button className="btn btn-oscuro" onClick={cargar}>Reintentar</button></div></Pantalla>;
-  if (!info) return <Pantalla><div className="cargando" role="status" aria-label="Cargando" /></Pantalla>;
-  if (!sesion) return <Pantalla marca={info.marca}><Unirse info={info} qr={qr} alUnirse={setSesion} /></Pantalla>;
+  if (!info) return <Pantalla marca={previa}><Carga marca={previa} /></Pantalla>;
+  if (!sesion) return <Pantalla marca={info.marca} nombre={info.restaurante.nombre}><Unirse info={info} qr={qr} alUnirse={setSesion} /></Pantalla>;
   if (sesion.estado === "por_autorizar")
     return (
       <Pantalla marca={info.marca}>
         <div className="vacio">
+          <div className="espera" aria-hidden><Carga marca={info.marca} /></div>
           <h1 className="display">Un momento…</h1>
           <p className="suave">Tu mesero está por abrir la {info.marca.textos.palabra_mesa.toLowerCase()}. Esta pantalla se actualiza sola.</p>
         </div>
@@ -87,7 +107,7 @@ export default function Mesa() {
     );
 
   return (
-    <Pantalla marca={info.marca}>
+    <Pantalla marca={info.marca} nombre={info.restaurante.nombre}>
       <SinConexion conectado={conectado} />
       <Propuestas sesion={sesion} />
       <PropuestaDivision
@@ -108,10 +128,19 @@ export default function Mesa() {
   );
 }
 
-function Pantalla({ children, marca }: { children: React.ReactNode; marca?: Marca }) {
+/** Saludo de un segundo con el logo, una vez por visita. No recibe toques: el menú ya se puede usar debajo. */
+function Bienvenida({ marca, nombre }: { marca: Marca; nombre: string }) {
+  const [primera] = useState(() => !sessionStorage.getItem("cc.saludo"));
+  useEffect(() => sessionStorage.setItem("cc.saludo", "1"), []);
+  if (!primera || (marca.estilo.bienvenida ?? "ninguna") === "ninguna") return null;
+  return <div className="bienvenida" aria-hidden="true">{marca.logo_url ? <img src={marca.logo_url} alt="" /> : <span className="display">{nombre}</span>}</div>;
+}
+
+function Pantalla({ children, marca, nombre }: { children: React.ReactNode; marca?: Marca; nombre?: string }) {
   return (
     <main className={`cliente marca-raiz ${marca ? clasesDe(marca) : ""}`}>
       {marca && <FondoMarca marca={marca} />}
+      {marca && nombre && <Bienvenida marca={marca} nombre={nombre} />}
       {children}
     </main>
   );
@@ -283,11 +312,12 @@ function Menu({ info, sesion, irCarrito }: { info: InfoMesa; sesion: Sesion; irC
           </div>
         </section>
       ))}
+      {info.marca.textos.pie && <p className="pie-menu suave centro">{info.marca.textos.pie}</p>}
       <div style={{ height: 96 }} />
       {piezas > 0 && (
         <button className="carrito-flotante" onClick={irCarrito}>
           <span>
-            Ver carrito de la mesa <span className="burbuja">{piezas}</span>
+            {info.marca.textos.carrito} <span className="burbuja">{piezas}</span>
           </span>
           <span className="mono">{pesos(totalCarrito)}</span>
         </button>
@@ -298,7 +328,7 @@ function Menu({ info, sesion, irCarrito }: { info: InfoMesa; sesion: Sesion; irC
           <span className="mono">{pesos(sesion.cuenta.saldo_centavos)}</span>
         </button>
       )}
-      <AgregarPlatillo platillo={elegido} sesion={sesion} cerrar={() => setElegido(null)} />
+      <AgregarPlatillo boton={info.marca.textos.agregar} platillo={elegido} sesion={sesion} cerrar={() => setElegido(null)} />
     </>
   );
 }
@@ -328,7 +358,7 @@ function TarjetaPlatillo({ p, fotos, elegir }: { p: Platillo; fotos: Marca["dise
   );
 }
 
-function AgregarPlatillo({ platillo, sesion, cerrar }: { platillo: Platillo | null; sesion: Sesion; cerrar: () => void }) {
+function AgregarPlatillo({ boton, platillo, sesion, cerrar }: { boton: string; platillo: Platillo | null; sesion: Sesion; cerrar: () => void }) {
   const [cantidad, setCantidad] = useState(1);
   const [notas, setNotas] = useState("");
   const [con, setCon] = useState<string[]>([]);
@@ -394,7 +424,7 @@ function AgregarPlatillo({ platillo, sesion, cerrar }: { platillo: Platillo | nu
           <input className="entrada" value={notas} onChange={(e) => setNotas(e.target.value)} maxLength={200} placeholder="Sin cebolla, término medio…" />
         </label>
         <button className="btn btn-primario btn-bloque" onClick={agregar} disabled={enviando}>
-          Agregar · <span className="mono">{pesos(platillo.precio_centavos * cantidad)}</span>
+          {boton} · <span className="mono">{pesos(platillo.precio_centavos * cantidad)}</span>
         </button>
       </div>
     </Hoja>

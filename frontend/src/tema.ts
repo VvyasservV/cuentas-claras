@@ -18,22 +18,42 @@ export type FondoMarca = {
   desenfoque: number;
   fijo: boolean;
   degradado: boolean;
-  patron: "ninguno" | "puntos" | "lineas" | "cuadricula" | "papel";
+  degradado_forma: string;
+  patron: string;
+  patron_color: "tinta" | "acento" | "secundario";
+  patron_fuerza: number;
+  patron_tamano: number;
+};
+
+/** Detalles que solo cambian cómo se ve. Las opciones están en negocio/opciones.json y su CSS en ui/esencia.css. */
+export type Estilo = Record<string, string>;
+
+export type Letra = { titulos: string | null; texto: string | null; tamano_titulos: number; espacio_titulos: number };
+
+export type MarcaAgua = {
+  tipo: "ninguna" | "logo" | "texto" | "imagen";
+  imagen_url: string | null;
+  texto: string;
+  acomodo: "mosaico" | "centro" | "esquina";
+  opacidad: number;
+  tamano: number;
+  giro: number;
 };
 
 export type Animaciones = {
-  entrada: "ninguna" | "suave" | "deslizar" | "escala" | "rebote" | "cascada";
+  entrada: string;
   velocidad: "lenta" | "normal" | "rapida";
-  tarjetas: "ninguna" | "elevar" | "brillo" | "inclinar";
+  tarjetas: string;
   boton_carrito: "ninguna" | "pulso" | "brillo" | "flotar";
-  fondo: "ninguna" | "degradado_vivo" | "burbujas" | "destellos";
-  celebrar_pago: "ninguna" | "confeti" | "chispas" | "emoji";
+  fondo: string;
+  celebrar_pago: string;
+  emoji_fondo: string;
   emoji_celebracion: string;
 };
 
 export type Diseno = {
   tarjetas: "lista" | "cuadricula" | "grande" | "compacta";
-  foto_forma: "cuadrada" | "redonda" | "ancha";
+  foto_forma: string;
   foto_lado: "izquierda" | "derecha";
   densidad: "compacta" | "normal" | "amplia";
   sombra: "ninguna" | "suave" | "marcada";
@@ -58,8 +78,11 @@ export type Marca = {
   fondo: FondoMarca;
   animaciones: Animaciones;
   diseno: Diseno;
+  estilo: Estilo;
+  letra: Letra;
+  marca_agua: MarcaAgua;
   avisos?: string[];
-  textos: { saludo: string; subtitulo: string; palabra_mesa: string; gracias: string };
+  textos: { saludo: string; subtitulo: string; palabra_mesa: string; gracias: string; carrito: string; agregar: string; pie: string };
   propinas: number[];
   mostrar_fotos: boolean;
 };
@@ -75,7 +98,9 @@ export const FAMILIAS: Record<Fuentes, Marca["familias"]> = {
   tecnica: { display: "IBM Plex Mono", texto: "Figtree" },
 };
 
-export const FONDO_BASE: FondoMarca = { imagen_url: null, velo: 70, desenfoque: 0, fijo: true, degradado: false, patron: "ninguno" };
+export const FONDO_BASE: FondoMarca = { imagen_url: null, velo: 70, desenfoque: 0, fijo: true, degradado: false, degradado_forma: "diagonal", patron: "ninguno", patron_color: "tinta", patron_fuerza: 50, patron_tamano: 100 };
+export const LETRA_BASE: Letra = { titulos: null, texto: null, tamano_titulos: 100, espacio_titulos: -1 };
+export const AGUA_BASE: MarcaAgua = { tipo: "ninguna", imagen_url: null, texto: "", acomodo: "mosaico", opacidad: 8, tamano: 110, giro: -18 };
 export const ANIMACIONES_BASE: Animaciones = {
   entrada: "suave",
   velocidad: "normal",
@@ -84,6 +109,7 @@ export const ANIMACIONES_BASE: Animaciones = {
   fondo: "ninguna",
   celebrar_pago: "confeti",
   emoji_celebracion: "🎉",
+  emoji_fondo: "🌶️",
 };
 export const DISENO_BASE: Diseno = {
   tarjetas: "lista",
@@ -109,6 +135,9 @@ export function completar(m: Partial<Marca>): Marca {
     fondo: { ...FONDO_BASE, ...m.fondo },
     animaciones: { ...ANIMACIONES_BASE, ...m.animaciones },
     diseno: { ...DISENO_BASE, ...m.diseno },
+    estilo: { ...m.estilo },
+    letra: { ...LETRA_BASE, ...m.letra },
+    marca_agua: { ...AGUA_BASE, ...m.marca_agua },
     familias: m.familias ?? FAMILIAS[(m.fuentes ?? "clasica") as Fuentes],
   };
 }
@@ -121,70 +150,24 @@ export const MARCA_BASE: Marca = {
   logo_url: null,
   portada_url: null,
   radio: "redondo",
-  fondo: { imagen_url: null, velo: 70, desenfoque: 0, fijo: true, degradado: false, patron: "ninguno" },
-  animaciones: {
-    entrada: "suave",
-    velocidad: "normal",
-    tarjetas: "elevar",
-    boton_carrito: "ninguna",
-    fondo: "ninguna",
-    celebrar_pago: "confeti",
-    emoji_celebracion: "🎉",
-  },
-  diseno: {
-    tarjetas: "lista",
-    foto_forma: "cuadrada",
-    foto_lado: "izquierda",
-    densidad: "normal",
-    sombra: "suave",
-    borde: true,
-    tamano_texto: 100,
-    alinear_titulos: "izquierda",
-    mayusculas_titulos: false,
-    categorias: "chips",
-    mostrar_descripciones: true,
-  },
+  fondo: FONDO_BASE,
+  animaciones: ANIMACIONES_BASE,
+  diseno: DISENO_BASE,
+  estilo: {},
+  letra: LETRA_BASE,
+  marca_agua: AGUA_BASE,
   textos: {
     saludo: "¿Qué se les antoja?",
     subtitulo: "Todo lo que pidan cae en la cuenta de la mesa.",
     palabra_mesa: "Mesa",
     gracias: "¡Gracias por venir!",
+    carrito: "Ver carrito de la mesa",
+    agregar: "Agregar",
+    pie: "",
   },
   propinas: [0, 10, 15],
   mostrar_fotos: true,
 };
-
-/** Temas de ejemplo para que el dueño arranque rápido; luego ajusta lo que quiera. */
-export const TEMAS_EJEMPLO: { nombre: string; marca: Partial<Marca> }[] = [
-  { nombre: "Cocina de casa", marca: { giro: "restaurante", fuentes: "clasica", colores: MARCA_BASE.colores, radio: "redondo" } },
-  {
-    nombre: "Taquería de noche",
-    marca: {
-      giro: "taqueria",
-      fuentes: "moderna",
-      radio: "suave",
-      colores: { fondo: "#141210", superficie: "#1F1C19", tinta: "#F6EFE3", acento: "#F2B705", sobre_acento: "#141210" },
-    },
-  },
-  {
-    nombre: "Café de barrio",
-    marca: {
-      giro: "cafeteria",
-      fuentes: "rustica",
-      radio: "redondo",
-      colores: { fondo: "#EFE7DA", superficie: "#FBF7F0", tinta: "#2B1E16", acento: "#7A4B2A", sobre_acento: "#FBF7F0" },
-    },
-  },
-  {
-    nombre: "Barra de sushi",
-    marca: {
-      giro: "sushi",
-      fuentes: "minimal",
-      radio: "recto",
-      colores: { fondo: "#F3F1EC", superficie: "#FFFFFF", tinta: "#111418", acento: "#C8102E", sobre_acento: "#FFFFFF" },
-    },
-  },
-];
 
 const RADIOS = { suave: ["10px", "12px"], redondo: ["18px", "999px"], recto: ["2px", "2px"], pildora: ["28px", "999px"] } as const;
 const DENSIDAD = { compacta: ["8px", "10px"], normal: ["12px", "14px"], amplia: ["18px", "20px"] } as const;
@@ -205,6 +188,8 @@ export function contraste(a: string, b: string) {
 
 /** Convierte la marca en variables CSS. Los tonos intermedios salen de mezclar tinta y fondo. */
 export function variablesDe(marca: Marca): Record<string, string> {
+  const f = { ...FONDO_BASE, ...marca.fondo };
+  const letra = { ...LETRA_BASE, ...marca.letra };
   const { fondo, superficie, tinta, acento, sobre_acento, precio, titulos, secundario, borde } = marca.colores;
   const oscuro = luminancia(fondo) < 0.2;
   const fam = marca.familias ?? FAMILIAS[marca.fuentes];
@@ -220,6 +205,13 @@ export function variablesDe(marca: Marca): Record<string, string> {
         : `0 1px 0 color-mix(in oklab, ${tinta} 6%, transparent), 0 8px 24px -12px color-mix(in oklab, ${tinta} 30%, transparent)`;
   const linea = borde ?? `color-mix(in oklab, ${tinta} ${oscuro ? 18 : 13}%, ${fondo})`;
   return {
+    // Hacia dónde se mueve el acento en un degradado para que el texto del botón se lea mejor, no peor.
+    "--contra": luminancia(sobre_acento) > luminancia(acento) ? "#000" : "#FFF",
+    "--patron": `var(--${f.patron_color})`,
+    "--patron-fuerza": String(f.patron_fuerza / 100),
+    "--patron-tamano": String(f.patron_tamano / 100),
+    "--escala-titulos": String(letra.tamano_titulos / 100),
+    "--espacio-titulos": `${letra.espacio_titulos / 100}em`,
     "--precio": precio ?? tinta,
     "--titulos": titulos ?? tinta,
     "--secundario": secundario ?? acento,
@@ -255,11 +247,11 @@ export function aplicarMarca(parcial: Partial<Marca>, nodo: HTMLElement = docume
   const marca = completar(parcial);
   cargarFuentes(marca.familias.display, marca.familias.texto, "IBM Plex Mono");
   for (const [k, v] of Object.entries(variablesDe(marca))) nodo.style.setProperty(k, v);
+  nodo.dataset.avisos = marca.estilo.avisos ?? ""; // los avisos se pintan fuera del menú
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", marca.colores.fondo);
 }
 
-
-/** Clases que encienden el diseño y las animaciones elegidas (ver cliente.css). */
+/** Clases que encienden el diseño y las animaciones elegidas (ver ui/marca.css y ui/esencia.css). */
 export function clasesDe(marca: Marca): string {
   const d = { ...DISENO_BASE, ...marca.diseno };
   const a = { ...ANIMACIONES_BASE, ...marca.animaciones };
@@ -275,6 +267,7 @@ export function clasesDe(marca: Marca): string {
     `entrada-${a.entrada}`,
     `hover-${a.tarjetas}`,
     `carrito-${a.boton_carrito}`,
+    ...Object.entries(marca.estilo ?? {}).map(([clave, valor]) => `e-${clave}-${valor}`),
   ]
     .filter(Boolean)
     .join(" ");
