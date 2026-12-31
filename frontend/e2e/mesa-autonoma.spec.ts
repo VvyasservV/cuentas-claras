@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { comoDueno, entrar, mesaAbierta, revisar } from "./apoyo";
+import { comoDueno, entrar, mesaAbierta, pagarEnElBanco, revisar } from "./apoyo";
 
 test("cuatro celulares liquidan la mesa y el mesero solo confirma el cierre", async ({ browser }) => {
   test.setTimeout(60_000);
@@ -46,7 +46,7 @@ test("cuatro celulares liquidan la mesa y el mesero solo confirma el cierre", as
   }));
   for (const page of [...demas, ana]) {
     await expect(pagadas.getByText(`${mesa.numero} pagada`)).toHaveCount(0);
-    await page.getByRole("button", { name: /Simular pago/ }).click();
+    await pagarEnElBanco(page);
     await expect(page.getByRole("heading", { name: "¡Pagado!" })).toBeVisible();
   }
   await expect(ana.getByText("La mesa está pagada y tu mesero ya lo sabe.")).toBeVisible();

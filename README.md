@@ -1,6 +1,6 @@
 # Cuentas Claras
 
-Al final de la comida, la mesa espera la cuenta, hace cuentas y espera la terminal. Aquí cada quien escanea el QR de la mesa, pide desde su celular y paga su parte con CoDi. La cocina, el mesero y el dueño ven lo mismo en el momento.
+Al final de la comida, la mesa espera la cuenta, hace cuentas y espera la terminal. Aquí cada quien escanea el QR de la mesa, pide desde su celular y paga su parte con CoDi, transferencia, efectivo, tarjeta o Apple Pay y Google Pay. La cocina, el mesero y el dueño ven lo mismo en el momento.
 
 ![Ana y Beto piden, dividen la cuenta y pagan cada quien desde su celular; el mesero ve la mesa pagada](docs/recorrido.gif)
 
@@ -12,14 +12,14 @@ Con Docker, desde la carpeta del repositorio:
 docker compose up --build
 ```
 
-Los cobros son simulados: no necesitas cuenta de pey ni sale dinero.
+En tu equipo no se cobra de verdad ni necesitas cuenta de pey. Publicada, la app usa cobros reales.
 
 | Quién | Dónde | Entrar |
 |---|---|---|
 | Comensal | <http://localhost:8000/mesa/demo-1> | Escribe tu nombre |
 | Mesero, cocina y dueño | <http://localhost:8000/negocio> | `mesero@demo.local`, `cocina@demo.local` o `dueno@demo.local`, con la contraseña `demo-local` |
 
-Abre la mesa en dos ventanas, una privada, para ser dos comensales. Al pagar, **Simular pago** hace lo que haría el banco. `docker compose down -v` borra todo. Si el puerto 8000 está ocupado: `PUERTO=8001 docker compose up --build`.
+Abre la mesa en dos ventanas, una privada, para ser dos comensales. Para recorrer un pago completo elige efectivo y confírmalo como mesero. `docker compose down -v` borra todo. Si el puerto 8000 está ocupado: `PUERTO=8001 docker compose up --build`.
 
 ## Cómo funciona
 
@@ -47,15 +47,16 @@ Las decisiones que más pesan, con lo que cuesta cada una:
 5. [Las reglas del dinero también están en la base](docs/decisiones/0005-reglas-del-dinero-en-la-base.md)
 6. [Las migraciones no rompen la versión anterior](docs/decisiones/0006-migraciones-en-dos-pasos.md)
 7. [La mesa se cobra sola, pero la cierra el mesero](docs/decisiones/0007-la-mesa-se-cobra-sola.md)
+8. [Avisar cómo se va a pagar no es pagar](docs/decisiones/0008-avisar-no-es-pagar.md)
 
 ## Qué hace y qué falta
 
 - Los comensales piden juntos, comparten platillos y dividen la cuenta por platillo, en partes iguales o por monto.
 - Si el dueño lo enciende, la mesa se cobra sola: alguien propone entre cuántos dividir, cada quien acepta su parte y el mesero recibe un aviso cuando ya no falta nada.
-- Se paga con CoDi por QR o por notificación al banco. El mesero también registra efectivo y terminal.
+- Cada quien elige con qué paga. CoDi se confirma solo; con transferencia, efectivo, tarjeta o el celular en la terminal, al mesero le llega un aviso y el pago cuenta cuando él confirma que recibió el dinero.
 - El dueño cambia menú, marca, personal y accesos, y resuelve los pagos que necesitan revisión.
 
-Falta un piloto en un restaurante. La notificación al banco solo se ha probado con el simulador, y el ticket no es un comprobante fiscal.
+Falta un piloto en un restaurante. La tarjeta se cobra en la terminal del restaurante; la app no la cobra en línea. La notificación al banco solo se ha probado con el simulador, y el ticket no es un comprobante fiscal.
 
 ## Desarrollo sin Docker
 
@@ -166,7 +167,11 @@ GitHub Actions corre todo esto en cada PR, con las auditorías de dependencias.
 El dueño puede encender **Panel → Pagos → Mandar el cobro al banco del cliente**: quien paga recibe
 una notificación en su app del banco y no necesita otro teléfono para escanear. Viene apagado; antes
 de encenderlo conviene hacer un cobro de $1 con un banco real. El número de celular no se guarda.
-Con `PEY_MODO=simulado` la pantalla de pago trae un botón para simular que el banco confirmó.
+Con `PEY_MODO=simulado` el banco no existe: `POST /api/dev/pagos/{id}/simular` confirma un cobro y es
+lo que usan las pruebas. Esa ruta no existe con cobros reales.
+
+En **Panel → Pagos → Formas de pago** el dueño elige qué más ofrece. La transferencia aparece al
+guardar la CLABE del restaurante. CoDi aparece al conectar la cuenta de pey.
 
 La marca de cada restaurante (colores, letra, forma, textos, propinas, logo) se edita en
 **Panel → Marca** y llega a los celulares al instante. Las impresoras térmicas ESC/POS de 58 u

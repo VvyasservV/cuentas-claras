@@ -15,7 +15,7 @@ from app import db as base
 from app.db import sesion_db
 from app.dependencias import con_rol, desde_evento, respuesta_sse
 from app.modelos import Mesa, Pago, SesionMesa, UsuarioStaff
-from app.servicios import cobros, division, pagos, pedidos, personal, sesiones, tiempo_real
+from app.servicios import cobros, division, pagos, pedidos, personal, sesiones, solicitudes, tiempo_real
 
 router = APIRouter(prefix="/api/mesero", tags=["mesero"])
 mesero = con_rol("mesero", "dueno")
@@ -46,9 +46,9 @@ class Cancelar(BaseModel):
 
 
 class CobroManual(BaseModel):
-    """Efectivo, terminal o saldo a favor. El monto lo recalcula el servidor según la opción."""
+    """Efectivo, terminal, transferencia o saldo a favor. El monto lo recalcula el servidor según la opción."""
 
-    metodo: Literal["efectivo", "terminal", "saldo"]
+    metodo: Literal["efectivo", "terminal", "spei", "saldo"]
     opcion: Literal["mis_platillos", "dividir", "toda_la_cuenta", "otra_cantidad"]
     pagador_id: uuid.UUID
     beneficiario_id: uuid.UUID | None = None
@@ -59,6 +59,11 @@ class CobroManual(BaseModel):
     referencia: str | None = Field(default=None, max_length=80)
     # Lo genera la pantalla del mesero una vez por cobro: si el botón se aprieta dos veces, no duplica.
     operacion_id: str = Field(min_length=8, max_length=80)
+
+
+class CobrarAviso(BaseModel):
+    total_centavos: int = Field(gt=0)  # lo que el mesero tiene en pantalla; si la cuenta cambió, no se cobra
+    referencia: str | None = Field(default=None, max_length=80)
 
 
 class Dividir(BaseModel):
@@ -192,6 +197,19 @@ async def cobrar(sesion_id: uuid.UUID, datos: CobroManual, response: Response, s
         response.status_code = 200
     await db.commit()
     return {"nuevo": nuevo, "pago": pagos.resumen(pago), "sesion": await _snapshot(db, sesion_id)}
+
+
+@router.post("/solicitudes/{solicitud_id}/cobrar", status_code=201)
+async def cobrar_aviso(solicitud_id: uuid.UUID, datos: CobrarAviso, response: Response, staff: UsuarioStaff = Depends(mesero), db: AsyncSession = Depends(sesion_db)):
+    pago, nuevo = await solicitudes.cobrar(db, staff, solicitud_id, datos.total_centavos, datos.referencia)
+    if not nuevo:
+        response.status_code = 200
+    return {"nuevo": nuevo, "pago": pagos.resumen(pago), "sesion": await _snapshot(db, pago.sesion_id)}
+
+
+@router.post("/solicitudes/{solicitud_id}/descartar")
+async def descartar_aviso(solicitud_id: uuid.UUID, staff: UsuarioStaff = Depends(mesero), db: AsyncSession = Depends(sesion_db)):
+    return await _snapshot(db, await solicitudes.descartar(db, staff, solicitud_id))
 
 
 @router.post("/sesiones/{sesion_id}/division")

@@ -17,7 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import seguridad
-from app.modelos import Auditoria, Comensal, Mesa, Pago, Restaurante, Ronda, SesionMesa, UsuarioStaff
+from app.modelos import Auditoria, Comensal, Mesa, Pago, Restaurante, Ronda, SesionMesa, SolicitudCobro, UsuarioStaff
 from app.servicios import consumo, tiempo_real
 
 COLORES = ("#E4572E", "#17BEBB", "#FFC914", "#76B041", "#9C6ADE", "#F28AB2", "#2E86AB", "#C97B4A")
@@ -122,6 +122,9 @@ async def snapshots(db: AsyncSession, sesiones: list[SesionMesa], para_staff: bo
     for c in await db.scalars(select(Comensal).where(Comensal.sesion_id.in_(ids)).order_by(Comensal.unido_en, Comensal.id)):
         comensales[c.sesion_id].append({"id": str(c.id), "alias": c.alias, "color": c.color, "sin_telefono": c.sin_telefono})
     detalles = await consumo.detalles(db, ids)
+    solicitudes: dict[uuid.UUID, list[dict[str, Any]]] = defaultdict(list)
+    for a in await db.scalars(select(SolicitudCobro).where(SolicitudCobro.sesion_id.in_(ids), SolicitudCobro.estado == "abierta").order_by(SolicitudCobro.creado_en)):
+        solicitudes[a.sesion_id].append({"id": str(a.id), "comensal_id": str(a.comensal_id), "forma": a.forma, "total_centavos": a.total_centavos})
     resultado = {}
     for s in sesiones:
         mesa = mesas[s.mesa_id]
@@ -132,6 +135,7 @@ async def snapshots(db: AsyncSession, sesiones: list[SesionMesa], para_staff: bo
             "version": s.version,
             "comensales": comensales[s.id],
             "yo": str(yo) if yo else None,
+            "solicitudes": solicitudes[s.id],
             **detalles[s.id],
         }
         restaurante = await db.get(Restaurante, s.restaurante_id)

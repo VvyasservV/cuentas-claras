@@ -18,6 +18,7 @@ from app.db import sesion_db
 from app.dependencias import con_rol, staff_actual
 from app.modelos import Auditoria, Categoria, Mesa, Pago, Platillo, Restaurante, UsuarioStaff
 from app.servicios import conciliacion, marca as marcas, pagos, tiempo_real
+from app.servicios.formas_pago import FormasPago, formas_de
 
 router = APIRouter(prefix="/api/panel", tags=["panel"])
 dueno = con_rol("dueno")
@@ -311,6 +312,21 @@ async def conectar_pey(datos: ConexionPey, request: Request, staff: UsuarioStaff
     _auditar(db, staff, "pey.conexion", despues={"api_key": bool(datos.api_key), "webhook_secret": bool(datos.webhook_secret), "vigencia_qr_s": datos.vigencia_qr_s, "cobro_a_banco": datos.cobro_a_banco})
     await db.commit()
     return _estado_pey(r)
+
+
+@router.get("/formas-pago")
+async def ver_formas_pago(staff: UsuarioStaff = Depends(dueno), db: AsyncSession = Depends(sesion_db)):
+    return formas_de((await _restaurante(db, staff)).formas_pago).model_dump()
+
+
+@router.put("/formas-pago")
+async def guardar_formas_pago(datos: FormasPago, staff: UsuarioStaff = Depends(dueno), db: AsyncSession = Depends(sesion_db)):
+    r = await _restaurante(db, staff, bloquear=True)
+    antes = formas_de(r.formas_pago).para_auditoria()
+    r.formas_pago = datos.model_dump()
+    _auditar(db, staff, "formas_pago.actualizar", antes, datos.para_auditoria())
+    await db.commit()
+    return r.formas_pago
 
 
 class Resolucion(BaseModel):

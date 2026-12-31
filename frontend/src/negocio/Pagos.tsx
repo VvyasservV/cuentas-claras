@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { aCentavos, pesos } from "../dinero";
+import type { Formas } from "../tipos";
 import { useAviso } from "../ui/comun";
 import { usePreguntar, type Pregunta } from "../ui/Preguntar";
 
@@ -17,9 +18,81 @@ type Bandeja = {
 export default function Pagos() {
   return (
     <div className="pila" style={{ ["--gap" as string]: "28px" }}>
+      <FormasPago />
       <ConexionPey />
       <BandejaPagos />
     </div>
+  );
+}
+
+type Elegidas = Omit<Formas, "codi">;
+const SIN_CUENTA = { clabe: "", banco: "", titular: "" };
+
+/** Qué se ofrece en el celular del cliente, además de CoDi. */
+export function FormasPago() {
+  const aviso = useAviso();
+  const [formas, setFormas] = useState<Elegidas | null>(null);
+  const [cuenta, setCuenta] = useState(SIN_CUENTA);
+  const [abierta, setAbierta] = useState(false);
+  const [ocupado, setOcupado] = useState(false);
+  const usar = (f: Elegidas) => {
+    setFormas(f);
+    setCuenta(f.spei ?? SIN_CUENTA);
+    setAbierta(!!f.spei);
+  };
+  useEffect(() => {
+    api<Elegidas>("/api/panel/formas-pago").then(usar, (e) => aviso(e instanceof Error ? e.message : "No se pudo cargar", true));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!formas) return null;
+
+  const guardar = async (cambio: Partial<Elegidas>) => {
+    setOcupado(true);
+    try {
+      usar(await api<Elegidas>("/api/panel/formas-pago", { method: "PUT", json: { ...formas, ...cambio } }));
+      aviso("Guardado");
+    } catch (e) {
+      aviso(e instanceof Error ? e.message : "No se pudo guardar", true);
+    } finally {
+      setOcupado(false);
+    }
+  };
+  const interruptor = (titulo: string, detalle: string, puesta: boolean, cambiar: (si: boolean) => void) => (
+    <label className="interruptor-fila">
+      <span>{titulo}<span className="pequeno suave bloque">{detalle}</span></span>
+      <input type="checkbox" role="switch" checked={puesta} disabled={ocupado} onChange={(e) => cambiar(e.target.checked)} />
+    </label>
+  );
+  const campo = (nombre: keyof typeof SIN_CUENTA, etiqueta: string, extra: object) => (
+    <label className="pila pequeno" style={{ ["--gap" as string]: "4px" }}>
+      {etiqueta}
+      <input className="entrada" required value={cuenta[nombre]} onChange={(e) => setCuenta({ ...cuenta, [nombre]: e.target.value })} {...extra} />
+    </label>
+  );
+
+  return (
+    <section className="tarjeta pila" style={{ ["--gap" as string]: "10px" }}>
+      <h2 className="display" style={{ fontSize: 28 }}>Formas de pago</h2>
+      <p className="pequeno suave">El cliente elige en su celular y al mesero le llega un aviso. Se cuenta como pagado cuando el mesero confirma que recibió el dinero. CoDi se conecta abajo y se confirma solo.</p>
+      {interruptor("Efectivo", "El mesero pasa a cobrar", formas.efectivo, (efectivo) => guardar({ efectivo }))}
+      {interruptor("Tarjeta", "Con la terminal del restaurante", formas.tarjeta, (tarjeta) => guardar({ tarjeta }))}
+      {interruptor("Apple Pay o Google Pay", "Acercando el celular; tu terminal tiene que aceptar pagos sin contacto", formas.wallet, (wallet) => guardar({ wallet }))}
+      {interruptor("Transferencia", "El cliente ve la CLABE del restaurante", abierta, (si) => (!si && formas.spei ? guardar({ spei: null }) : setAbierta(si)))}
+      {abierta && (
+        <form
+          className="pila"
+          style={{ ["--gap" as string]: "10px" }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            guardar({ spei: cuenta });
+          }}
+        >
+          {campo("clabe", "CLABE (18 números)", { inputMode: "numeric", autoComplete: "off", maxLength: 24 })}
+          {campo("banco", "Banco", { maxLength: 40 })}
+          {campo("titular", "A nombre de", { maxLength: 80 })}
+          <button className="btn btn-oscuro" style={{ alignSelf: "flex-start" }} disabled={ocupado}>Guardar cuenta</button>
+        </form>
+      )}
+    </section>
   );
 }
 

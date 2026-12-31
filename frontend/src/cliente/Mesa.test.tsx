@@ -10,14 +10,15 @@ import Mesa from "./Mesa";
 
 const porcion = { id: "p1", comensal_id: "ana", partes: 1, monto_centavos: 24000, pagado_centavos: 0, reservado_centavos: 0 };
 const sesion = (cambios: object = {}) => ({
-  id: "s1", mesa: { id: "m1", numero: "7" }, estado: "cuenta_pedida", version: 1, yo: "ana", carrito: [], pagos: [], division: null, propuestas: [],
+  id: "s1", mesa: { id: "m1", numero: "7" }, estado: "cuenta_pedida", version: 1, yo: "ana", carrito: [], pagos: [], solicitudes: [], division: null, propuestas: [],
   comensales: [{ id: "ana", alias: "Ana", color: null, sin_telefono: false }],
   rondas: [{ id: "r1", numero: 1, estado: "listo", enviada_en: "", items: [{ id: "i1", platillo_id: "x", nombre: "Pizza", precio_unitario_centavos: 24000, cantidad: 1, importe_centavos: 24000, notas: "", cancelado: false, agregado_por: "ana", porciones: [porcion] }] }],
   cuenta: { consumo_centavos: 24000, pagado_centavos: 0, reservado_centavos: 0, saldo_centavos: 24000, saldo_a_favor: {}, por_comensal: { ana: { consumo_centavos: 24000, pagado_centavos: 0, pendiente_centavos: 24000 } } },
   ...cambios,
 });
+const formas = { codi: true, efectivo: true, tarjeta: true, wallet: true, spei: null };
 const info = (cambios: object = {}) => ({
-  restaurante: { nombre: "Doña Lupe", pide_codigo: false }, marca: {}, mesa: { numero: "7" }, movida: false, cobro_a_banco: false, simulado: false,
+  restaurante: { nombre: "Doña Lupe", pide_codigo: false }, marca: {}, mesa: { numero: "7" }, movida: false, cobro_a_banco: false, formas,
   sesion: sesion(), sesion_activa: true, puede_abrir: true, menu: [], ...cambios,
 });
 const pago = (cambios: object = {}) => ({
@@ -98,7 +99,7 @@ it("en el celular manda el cobro al banco y deja el QR a la mano", async () => {
   await abrir();
   expect((screen.getByRole("radio", { name: /banco/ }) as HTMLInputElement).checked).toBe(true);
   expect(screen.getByRole("radio", { name: /QR/ })).toBeTruthy();
-  fireEvent.change(screen.getByLabelText(/celular/i), { target: { value: "55 1234 5678" } });
+  fireEvent.change(screen.getByLabelText(/celular registrado/i), { target: { value: "55 1234 5678" } });
   await click(/Mandar.*banco/);
   expect(cobros()[0].cuerpo.telefono).toBe("5512345678");
   expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(/app de tu banco/);
@@ -135,7 +136,7 @@ it("si el cobro no se crea, regresa a las opciones con lo que ya había elegido"
 it("al mandarlo al banco dice que se está mandando", async () => {
   responder = (l) => (l.metodo === "POST" ? new Promise(() => {}) : info({ cobro_a_banco: true }));
   await abrir();
-  fireEvent.change(screen.getByLabelText(/celular/i), { target: { value: "5512345678" } });
+  fireEvent.change(screen.getByLabelText(/celular registrado/i), { target: { value: "5512345678" } });
   await click(/Mandar.*banco/);
   expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Mandando el cobro a tu banco");
   expect(document.querySelector(".hueso")).toBeTruthy();
@@ -163,12 +164,60 @@ it("avisa cuando el QR era de la mesa anterior", async () => {
   expect(screen.getByRole("status", { name: /cambio de mesa/i }).textContent).toContain("Tu mesa ahora es la 7");
 });
 
-it("el botón de simular solo sale en la demo", async () => {
-  responder = (l) => (l.ruta.endsWith("/pagos") ? pago() : l.ruta.includes("/api/dev/") ? { resultado: "pagado" } : info({ simulado: true }));
+const conAviso = (forma: string, cambios: object = {}) => sesion({ version: 2, solicitudes: [{ id: "a1", comensal_id: "ana", forma, total_centavos: 26400 }], ...cambios });
+const elegir = (nombre: RegExp) => fireEvent.click(screen.getByRole("radio", { name: nombre }));
+
+it("se puede pagar con CoDi, transferencia, efectivo, tarjeta o el celular", async () => {
+  responder = () => info({ formas: { ...formas, spei: { clabe: "032180000118359719", banco: "Banco", titular: "Doña Lupe" } } });
   await abrir();
-  await click(/^Pagar/);
-  await click(/Simular/);
-  expect(llamadas.at(-1)!.ruta).toBe("/api/dev/pagos/pago1/simular");
+  const opciones = [...screen.getByRole("group", { name: "Con qué pagas" }).querySelectorAll("b")].map((b) => b.textContent);
+  expect(opciones).toEqual(["Mostrar un QR de CoDi", "Transferencia", "Efectivo", "Tarjeta", "Apple Pay o Google Pay"]);
+});
+
+it("solo ofrece lo que el restaurante recibe", async () => {
+  responder = () => info({ formas: { ...formas, codi: false, wallet: false } });
+  await abrir();
+  expect(screen.queryByRole("radio", { name: /CoDi/ })).toBeNull();
+  expect(screen.queryByRole("radio", { name: /Apple Pay/ })).toBeNull();
+  expect((screen.getByRole("radio", { name: /Efectivo/ }) as HTMLInputElement).checked).toBe(true);
+});
+
+it("en efectivo avisa al mesero y no dice que ya se pagó", async () => {
+  responder = (l) => (l.metodo === "POST" ? conAviso("efectivo") : l.metodo === "DELETE" ? sesion({ version: 3 }) : info());
+  await abrir();
+  elegir(/Efectivo/);
+  await click(/^Pagar \$264\.00 en efectivo/);
+  expect(llamadas.at(-1)).toMatchObject({ metodo: "POST", ruta: "/api/sesiones/s1/cobro-en-mesa", cuerpo: { forma: "efectivo", opcion: "mis_platillos", propina_porcentaje: 10 } });
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Ya le avisamos a tu mesero");
+  expect(screen.getByText("$264.00")).toBeTruthy();
+  expect(screen.queryByText("¡Pagado!")).toBeNull();
+  await click(/Cambiar/);
+  expect(llamadas.at(-1)).toMatchObject({ metodo: "DELETE", ruta: "/api/sesiones/s1/cobro-en-mesa" });
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("¿Cómo quieres pagar?");
+});
+
+it("cuando el mesero registra el pago, la pantalla cambia sola", async () => {
+  responder = (l) => (l.ruta.endsWith("/pago9") ? pago({ id: "pago9", folio: 44, metodo: "efectivo", estado: "pagado", pagado_en: "2026-12-30T20:00:00Z" }) : info({ sesion: conAviso("efectivo") }));
+  await abrir();
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Ya le avisamos a tu mesero");
+  await act(async () => {
+    FuenteFalsa.ultima().mandar("sesion.snapshot", sesion({ version: 3, pagos: [{ id: "pago9", pagador_id: "ana", beneficiario_id: null, metodo: "efectivo", estado: "pagado", monto_consumo_centavos: 24000, propina_centavos: 2400 }] }));
+    await new Promise((r) => setTimeout(r, 5));
+  });
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("¡Pagado!");
+  expect(screen.getByText("44")).toBeTruthy();
+  expect(screen.getByText(/El restaurante registró/)).toBeTruthy();
+});
+
+it("para transferir enseña la cuenta, la cantidad exacta y copia la CLABE", async () => {
+  const copiado = vi.fn(async () => {});
+  vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { clipboard: { writeText: copiado } }));
+  responder = () => info({ sesion: conAviso("spei"), formas: { ...formas, spei: { clabe: "032180000118359719", banco: "Banco de prueba", titular: "Doña Lupe SA" } } });
+  await abrir();
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Haz la transferencia");
+  for (const dato of ["032 180 00011835971 9", "Banco de prueba", "Doña Lupe SA", "Mesa 7 Ana", "$264.00"]) expect(screen.getByText(dato)).toBeTruthy();
+  await click("Copiar CLABE");
+  expect(copiado).toHaveBeenCalledWith("032180000118359719");
 });
 
 const cuatro = ["ana", "beto", "caro", "dani"].map((id) => ({ id, alias: id[0].toUpperCase() + id.slice(1), color: null, sin_telefono: false }));

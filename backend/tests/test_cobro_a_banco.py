@@ -107,9 +107,8 @@ async def test_no_deja_pedir_muchos_cobros_a_un_celular_ajeno(banco):  # noqa: F
     assert codigos == [201] * 5 + [429]
 
 
-async def test_simular_solo_existe_en_modo_simulado(banco, cfg, datos):  # noqa: F811
+async def test_simular_solo_existe_en_modo_simulado(banco, cfg):  # noqa: F811
     pago = (await a_mi_banco(banco)).json()
-    assert (await banco["ana"].get(f"/api/mesas/{datos['mesas'][0].qr_token}")).json()["simulado"] is True
     assert (await banco["beto"].post(f"/api/dev/pagos/{pago['id']}/simular")).status_code == 404  # no es suyo
     r = await banco["ana"].post(f"/api/dev/pagos/{pago['id']}/simular")
     assert r.status_code == 200, r.text

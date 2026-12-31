@@ -16,7 +16,8 @@ from app import db as base, seguridad
 from app.db import sesion_db
 from app.dependencias import comensal_actual, config, desde_evento, respuesta_sse
 from app.modelos import Categoria, Comensal, Mesa, Pago, Platillo, SesionMesa
-from app.servicios import cobros, division, limites, marca as marcas, pagos, pedidos, propuestas, sesiones
+from app.servicios import cobros, division, limites, marca as marcas, pagos, pedidos, propuestas, sesiones, solicitudes
+from app.servicios.formas_pago import formas_de
 
 router = APIRouter(prefix="/api", tags=["cliente"])
 
@@ -79,6 +80,16 @@ class PagoCodi(BaseModel):
         )
 
 
+class CobroEnMesa(BaseModel):
+    """Avisa al personal cómo quiere pagar. El total lo calcula el servidor."""
+
+    forma: Literal["efectivo", "tarjeta", "wallet", "spei"]
+    opcion: Literal["mis_platillos", "dividir", "toda_la_cuenta", "otra_cantidad"]
+    monto: int | None = Field(default=None, gt=0, le=pagos.MONTO_MAX)
+    personas: int | None = Field(default=None, ge=1, le=50)
+    propina_porcentaje: int | None = Field(default=None, ge=0, le=100)
+
+
 class Unirse(BaseModel):
     alias: str = Field(min_length=1, max_length=40)
     codigo: str | None = Field(default=None, max_length=4)
@@ -123,7 +134,10 @@ async def ver_mesa(qr_token: str, request: Request, db: AsyncSession = Depends(s
         "movida": movida,
         "cobro_a_banco": restaurante.cobro_a_banco,
         "mesa_autonoma": restaurante.mesa_autonoma and restaurante.dividir_por_acuerdo,
-        "simulado": config(request).pey_modo == "simulado",
+        "formas": {
+            "codi": bool(restaurante.pey_api_key_cifrada) or config(request).pey_modo == "simulado",
+            **formas_de(restaurante.formas_pago).model_dump(),
+        },
         "sesion": await sesiones.snapshot(db, sesion, yo=mio.id) if mio else None,
         "sesion_activa": sesion is not None,
         "puede_abrir": restaurante.apertura_sesion != "mesero",
@@ -287,6 +301,22 @@ async def pagar_codi(
     await db.close()  # no se queda una conexión abierta mientras se espera a pey
     pago = await cobros.crear_codi(base.fabrica(), request.app.state.pey_de, sesion_id, datos.solicitud(yo), sesiones.Actor("comensal", yo.id), idempotency_key, celular)
     return pagos.resumen(pago, con_qr=True)
+
+
+@router.post("/sesiones/{sesion_id}/cobro-en-mesa", status_code=201)
+async def cobro_en_mesa(sesion_id: uuid.UUID, datos: CobroEnMesa, request: Request, db: AsyncSession = Depends(sesion_db), yo: Comensal | None = Depends(comensal_actual)):
+    await _sesion_del_comensal(db, sesion_id, yo)
+    # Cada aviso suena en la pantalla del personal.
+    await limites.contar(db, limites.limite(config(request).secret_key, "aviso-cobro", str(yo.id), 20, 15))
+    await solicitudes.pedir(db, sesion_id, yo.id, datos.forma, datos.opcion, monto=datos.monto, personas=datos.personas, propina_porcentaje=datos.propina_porcentaje)
+    return await _responder(db, sesion_id, yo)
+
+
+@router.delete("/sesiones/{sesion_id}/cobro-en-mesa")
+async def quitar_cobro_en_mesa(sesion_id: uuid.UUID, db: AsyncSession = Depends(sesion_db), yo: Comensal | None = Depends(comensal_actual)):
+    await _sesion_del_comensal(db, sesion_id, yo)
+    await solicitudes.retirar(db, sesion_id, yo.id)
+    return await _responder(db, sesion_id, yo)
 
 
 async def _pago_mio(db: AsyncSession, sesion_id: uuid.UUID, pago_id: uuid.UUID, yo: Comensal | None) -> Pago:

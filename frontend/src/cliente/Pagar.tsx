@@ -2,17 +2,21 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, ErrorApi } from "../api";
 import { aCentavos, pesos } from "../dinero";
 import { crearOperacion } from "../operacion";
-import type { PagoResumen as Pago, Sesion } from "../tipos";
+import type { PagoResumen as Pago, Sesion, Solicitud } from "../tipos";
 import { Avatar, Progreso, useAviso } from "../ui/comun";
 import { Celebracion } from "../ui/marca";
 import { EntreCuantos, textoDivision } from "../ui/Reparto";
 import { blobDeDataUrl, comprobante, fechaDe, guardarImagen } from "./guardar";
+import { CobroEnMesa } from "./CobroEnMesa";
 import type { InfoMesa } from "./Mesa";
 import { useAlTitulo } from "./ruta";
 
 type Opcion = "mis_platillos" | "dividir" | "toda_la_cuenta" | "otra_cantidad";
 type Canal = Pago["canal"];
+/** `banco` y `qr` son CoDi; lo demás lo cobra el personal. */
+type Forma = Canal | Solicitud["forma"];
 
+const ACCION: Record<Forma, string> = { banco: "a mi banco", qr: "con CoDi", spei: "", efectivo: "en efectivo", tarjeta: "con tarjeta", wallet: "con mi celular" };
 const MESA_PAGADA = "La mesa está pagada y tu mesero ya lo sabe.";
 const TERMINADOS = ["cancelado", "expirado", "fallido"];
 const mensajeDe = (e: unknown, otro: string) => (e instanceof Error ? e.message : otro);
@@ -57,7 +61,7 @@ function OpcionRadio({ grupo, elegida, elegir, titulo, detalle, monto, inactiva,
   );
 }
 
-export default function Pagar({ info, sesion, acepto, irMenu, irCuenta }: { info: InfoMesa; sesion: Sesion; acepto?: boolean; irMenu: () => void; irCuenta: () => void }) {
+export default function Pagar({ info, sesion, acepto, alCambiar, irMenu, irCuenta }: { info: InfoMesa; sesion: Sesion; acepto?: boolean; alCambiar: (s: Sesion) => void; irMenu: () => void; irCuenta: () => void }) {
   const aviso = useAviso();
   const { mio, total } = disponibles(sesion);
   const deben = Object.values(sesion.cuenta.por_comensal).filter((c) => c.pendiente_centavos > 0).length || 1;
@@ -72,7 +76,11 @@ export default function Pagar({ info, sesion, acepto, irMenu, irCuenta }: { info
   const [otra, setOtra] = useState("");
   const [propina, setPropina] = useState<number>(info.marca.propinas.includes(10) ? 10 : info.marca.propinas[0] ?? 0);
   // En un celular no se puede escanear la propia pantalla: ahí conviene la notificación.
-  const [canal, setCanal] = useState<Canal>(() => (info.cobro_a_banco && window.matchMedia("(pointer: coarse)").matches ? "banco" : "qr"));
+  const { formas } = info;
+  const conBanco = formas.codi && info.cobro_a_banco;
+  const [forma, setForma] = useState<Forma | undefined>(() =>
+    conBanco && window.matchMedia("(pointer: coarse)").matches ? "banco" : formas.codi ? "qr" : (["efectivo", "tarjeta", "wallet", "spei"] as const).find((f) => formas[f]),
+  );
   const [telefono, setTelefono] = useState(""); // vive solo en esta pantalla
   const [pago, setPago] = useState<Pago | null>(null);
   const [enviando, setEnviando] = useState(false);
@@ -88,6 +96,19 @@ export default function Pagar({ info, sesion, acepto, irMenu, irCuenta }: { info
   useEffect(() => {
     if (!pago && pendienteMio) traer(pendienteMio.id);
   }, [pendienteMio?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // El aviso desaparece cuando el personal registra el pago: ese pago, que antes no estaba, es el comprobante.
+  const solicitud = sesion.solicitudes.find((a) => a.comensal_id === sesion.yo);
+  const habia = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    const mios = sesion.pagos.filter((p) => p.pagador_id === sesion.yo && p.estado === "pagado").map((p) => p.id);
+    if (solicitud) habia.current = new Set(mios);
+    else if (habia.current) {
+      const nuevo = mios.find((id) => !habia.current!.has(id));
+      habia.current = null;
+      if (nuevo) traer(nuevo);
+    }
+  }, [sesion.version, solicitud?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // El estado real llega por el snapshot de la mesa (webhook de pey o barrido).
   // Un pago en revisión ya no viene en el snapshot: ese estado solo lo trae la respuesta al cancelar.
@@ -110,7 +131,7 @@ export default function Pagar({ info, sesion, acepto, irMenu, irCuenta }: { info
   const [falta, setFalta] = useState<"celular" | "monto" | null>(null);
   const campo = useRef<HTMLInputElement>(null);
   const campoMonto = useRef<HTMLInputElement>(null);
-  useAlTitulo(creando ? "creando" : !pago ? "elegir" : confirmado ? "pagado" : estadoReal === "en_revision" ? "revision" : `cobro-${pago.canal}`);
+  useAlTitulo(creando ? "creando" : !pago ? (solicitud ? "en-mesa" : "elegir") : confirmado ? "pagado" : estadoReal === "en_revision" ? "revision" : `cobro-${pago.canal}`);
 
   const cobrar = async (eleccion: object, a?: string) => {
     const cuerpo = { ...eleccion, telefono: a };
@@ -134,12 +155,24 @@ export default function Pagar({ info, sesion, acepto, irMenu, irCuenta }: { info
       setCreando(null);
     }
   };
+  const avisar = async (f: Solicitud["forma"], eleccion: object) => {
+    setEnviando(true);
+    try {
+      alCambiar(await api<Sesion>(`/api/sesiones/${sesion.id}/cobro-en-mesa`, { method: "POST", json: { forma: f, ...eleccion } }));
+    } catch (e) {
+      aviso(mensajeDe(e, "No se pudo avisar"), true);
+    } finally {
+      setEnviando(false);
+    }
+  };
   const pagar = () => {
     // El botón siempre responde: si falta un dato, lleva a él en vez de quedarse apagado.
-    const f = consumo <= 0 ? "monto" : canal === "banco" && !/^\d{10}$/.test(celular) ? "celular" : null;
+    const f = consumo <= 0 ? "monto" : forma === "banco" && !/^\d{10}$/.test(celular) ? "celular" : null;
     setFalta(f);
     if (f) return (f === "monto" ? campoMonto : campo).current?.focus();
-    cobrar({ opcion, personas: opcion === "dividir" ? personas : undefined, monto: opcion === "otra_cantidad" ? consumo : undefined, propina_porcentaje: propina }, canal === "banco" ? celular : undefined);
+    const eleccion = { opcion, personas: opcion === "dividir" ? personas : undefined, monto: opcion === "otra_cantidad" ? consumo : undefined, propina_porcentaje: propina };
+    if (forma === "banco" || forma === "qr") cobrar(eleccion, forma === "banco" ? celular : undefined);
+    else if (forma) avisar(forma, eleccion);
   };
 
   /** Devuelve si quedó cancelado. El servidor le pregunta antes a pey: si ya se pagó, lo confirma. */
@@ -162,7 +195,7 @@ export default function Pagar({ info, sesion, acepto, irMenu, irCuenta }: { info
   const cambiarAQr = async () => {
     const mismo = pedido.current;
     if (!(await cancelar())) return;
-    setCanal("qr");
+    setForma("qr");
     if (mismo) await cobrar(mismo); // si se recargó la página no sabemos qué eligió: vuelve a elegir
   };
 
@@ -184,7 +217,7 @@ export default function Pagar({ info, sesion, acepto, irMenu, irCuenta }: { info
         <Celebracion marca={info.marca} />
         <div className="palomita" aria-hidden>✓</div>
         <h1 className="display titulo-xl">¡Pagado!</h1>
-        <p className="suave centro" role="status">Tu banco confirmó <b className="mono">{pesos(pago.total_centavos)}</b>.</p>
+        <p className="suave centro" role="status">{pago.metodo === "codi" ? "Tu banco confirmó" : "El restaurante registró"} <b className="mono">{pesos(pago.total_centavos)}</b>.</p>
         <dl className="tarjeta recibo">
           <div><dt>Folio</dt><dd className="mono">{pago.folio}</dd></div>
           <div><dt>Hora</dt><dd>{fechaDe(pago)}</dd></div>
@@ -216,7 +249,9 @@ export default function Pagar({ info, sesion, acepto, irMenu, irCuenta }: { info
 
   if (creando) return <Preparando canal={creando} />;
 
-  if (pago) return <CobroCodi info={info} pago={pago} estado={estadoReal ?? pago.estado} sesion={sesion} ocupado={enviando} cancelar={cancelar} cambiarAQr={cambiarAQr} progreso={progreso} />;
+  if (pago) return <CobroCodi pago={pago} estado={estadoReal ?? pago.estado} sesion={sesion} ocupado={enviando} cancelar={cancelar} cambiarAQr={cambiarAQr} progreso={progreso} />;
+
+  if (solicitud) return <CobroEnMesa info={info} sesion={sesion} solicitud={solicitud} alCambiar={alCambiar} progreso={progreso} />;
 
   if (pendienteMio && total <= 0)
     return (
@@ -270,25 +305,33 @@ export default function Pagar({ info, sesion, acepto, irMenu, irCuenta }: { info
           </div>
         </div>
       )}
-      {info.cobro_a_banco && (
+      {forma ? (
         <fieldset className="grupo">
-          <legend>Cómo te llega el cobro</legend>
-          <OpcionRadio grupo="como" elegida={canal === "banco"} elegir={() => setCanal("banco")} titulo="Mandarlo a mi banco" detalle="Te llega una notificación y ahí lo aceptas">
-            <label className="campo">
-              <span>Tu celular registrado en CoDi (10 dígitos)</span>
-              <input ref={campo} className="entrada mono" type="tel" aria-describedby="nota-celular" inputMode="tel" autoComplete="tel-national" maxLength={18} value={telefono} onChange={(e) => setTelefono(e.target.value)} />
-            </label>
-            {falta === "celular" && !/^\d{10}$/.test(celular) && <span className="error-campo pequeno" role="alert">Escribe los 10 dígitos de tu celular.</span>}
-            <span className="pequeno suave" id="nota-celular">Solo lo usamos para mandar este cobro. No lo guardamos.</span>
-          </OpcionRadio>
-          <OpcionRadio grupo="como" elegida={canal === "qr"} elegir={() => setCanal("qr")} titulo="Mostrar un QR" detalle="Para escanearlo desde otro teléfono" />
+          <legend>Con qué pagas</legend>
+          {conBanco && (
+            <OpcionRadio grupo="como" elegida={forma === "banco"} elegir={() => setForma("banco")} titulo="Mandarlo a mi banco con CoDi" detalle="Te llega una notificación y ahí lo aceptas">
+              <label className="campo">
+                <span>Tu celular registrado en CoDi (10 dígitos)</span>
+                <input ref={campo} className="entrada mono" type="tel" aria-describedby="nota-celular" inputMode="tel" autoComplete="tel-national" maxLength={18} value={telefono} onChange={(e) => setTelefono(e.target.value)} />
+              </label>
+              {falta === "celular" && !/^\d{10}$/.test(celular) && <span className="error-campo pequeno" role="alert">Escribe los 10 dígitos de tu celular.</span>}
+              <span className="pequeno suave" id="nota-celular">Solo lo usamos para mandar este cobro. No lo guardamos.</span>
+            </OpcionRadio>
+          )}
+          {formas.codi && <OpcionRadio grupo="como" elegida={forma === "qr"} elegir={() => setForma("qr")} titulo="Mostrar un QR de CoDi" detalle="Escanéalo desde otro teléfono o guárdalo" />}
+          {formas.spei && <OpcionRadio grupo="como" elegida={forma === "spei"} elegir={() => setForma("spei")} titulo="Transferencia" detalle="Te damos la CLABE del restaurante" />}
+          {formas.efectivo && <OpcionRadio grupo="como" elegida={forma === "efectivo"} elegir={() => setForma("efectivo")} titulo="Efectivo" detalle="Tu mesero pasa a cobrarte" />}
+          {formas.tarjeta && <OpcionRadio grupo="como" elegida={forma === "tarjeta"} elegir={() => setForma("tarjeta")} titulo="Tarjeta" detalle="Tu mesero te lleva la terminal" />}
+          {formas.wallet && <OpcionRadio grupo="como" elegida={forma === "wallet"} elegir={() => setForma("wallet")} titulo="Apple Pay o Google Pay" detalle="Acercas tu celular a la terminal" />}
         </fieldset>
+      ) : (
+        <p className="tarjeta-suave" style={{ margin: 0 }}>Para pagar, pídele la cuenta a tu mesero.</p>
       )}
       <div style={{ flex: 1 }} />
       <div className="pie-pago">
         {montoPropina > 0 && <span className="pequeno centro">{pesos(consumo)} de consumo + {pesos(montoPropina)} de propina</span>}
-        <button className="btn btn-primario btn-bloque" onClick={pagar} disabled={enviando || (consumo <= 0 && opcion !== "otra_cantidad")}>
-          {enviando ? "Un momento…" : canal === "banco" ? <>Mandar <span className="mono">{pesos(consumo + montoPropina)}</span> a mi banco</> : <>Pagar <span className="mono">{pesos(consumo + montoPropina)}</span> con CoDi</>}
+        <button className="btn btn-primario btn-bloque" onClick={pagar} disabled={!forma || enviando || (consumo <= 0 && opcion !== "otra_cantidad")}>
+          {enviando ? "Un momento…" : <>{forma === "banco" ? "Mandar" : forma === "spei" ? "Transferir" : "Pagar"} <span className="mono">{pesos(consumo + montoPropina)}</span> {forma && ACCION[forma]}</>}
         </button>
       </div>
     </>
@@ -328,9 +371,9 @@ function useQr(pago: Pago) {
   return src;
 }
 
-type PropsCobro = { info: InfoMesa; pago: Pago; estado: string; sesion: Sesion; ocupado: boolean; cancelar: () => Promise<boolean>; cambiarAQr: () => void; progreso: ReactNode };
+type PropsCobro = { pago: Pago; estado: string; sesion: Sesion; ocupado: boolean; cancelar: () => Promise<boolean>; cambiarAQr: () => void; progreso: ReactNode };
 
-function CobroCodi({ info, pago, estado, sesion, ocupado, cancelar, cambiarAQr, progreso }: PropsCobro) {
+function CobroCodi({ pago, estado, sesion, ocupado, cancelar, cambiarAQr, progreso }: PropsCobro) {
   const aviso = useAviso();
   const [ahora, setAhora] = useState(Date.now());
   useEffect(() => {
@@ -352,7 +395,6 @@ function CobroCodi({ info, pago, estado, sesion, ocupado, cancelar, cambiarAQr, 
     [sesion],
   );
   const guardarQr = (compartir: boolean) => guardarImagen(blobDeDataUrl(qr!), `qr-codi-${pago.folio}.png`, compartir).catch((e) => aviso(mensajeDe(e, "No se pudo guardar"), true));
-  const simular = () => api(`/api/dev/pagos/${pago.id}/simular`, { method: "POST" }).catch((e) => aviso(mensajeDe(e, "No se pudo simular"), true));
 
   return (
     <>
@@ -388,7 +430,6 @@ function CobroCodi({ info, pago, estado, sesion, ocupado, cancelar, cambiarAQr, 
               </div>
             )
           )}
-          {info.simulado && <button className="btn btn-oscuro btn-bloque" onClick={simular}>Simular pago (demo)</button>}
         </>
       )}
       {progreso}

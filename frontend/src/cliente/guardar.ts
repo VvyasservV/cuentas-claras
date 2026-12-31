@@ -1,5 +1,5 @@
 import { pesos } from "../dinero";
-import type { PagoResumen } from "../tipos";
+import { NOMBRE_METODO, type PagoResumen } from "../tipos";
 
 /** Abre el menú de compartir del celular; si no existe, descarga el archivo. */
 export async function guardarImagen(blob: Blob, nombre: string, compartir = false) {
@@ -36,7 +36,7 @@ export async function comprobante(pago: PagoResumen, restaurante: string, mesa: 
   c.font = "28px system-ui, sans-serif";
   c.fillText("Comprobante de pago", 60, 150);
   const filas = [
-    ["Folio", String(pago.folio)], ["Fecha", fechaDe(pago)], ["Lugar", mesa], ["Forma de pago", "CoDi"],
+    ["Folio", String(pago.folio)], ["Fecha", fechaDe(pago)], ["Lugar", mesa], ["Forma de pago", NOMBRE_METODO[pago.metodo] ?? pago.metodo],
     ["Consumo", pesos(pago.monto_consumo_centavos)], ["Propina", pesos(pago.propina_centavos)], ["Total", pesos(pago.total_centavos)],
   ];
   filas.forEach(([t, v], i) => {
