@@ -268,13 +268,3 @@ async def purgar(fabrica: async_sessionmaker[AsyncSession], lote: int = 1000) ->
         total += borrados
         if borrados < lote:
             return total
-
-
-async def ciclo_limpieza(fabrica_fn: Callable[[], async_sessionmaker[AsyncSession]]) -> None:
-    while True:
-        try:
-            if n := await purgar(fabrica_fn()):
-                log.info("eventos borrados: %s", n)
-        except Exception:  # noqa: BLE001 - se registra y se reintenta en la siguiente vuelta
-            log.exception("la limpieza de eventos falló")
-        await asyncio.sleep(PURGAR_CADA_S)

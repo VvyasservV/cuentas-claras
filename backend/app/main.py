@@ -13,7 +13,7 @@ from sqlalchemy import text
 from app import config as cfg_mod, db, registros
 from app.cabeceras import Cabeceras
 from app.rutas import auth, cliente, cocina, desarrollo, imagenes, mesero, panel, personal, privacidad, webhooks
-from app.servicios import conciliacion, tiempo_real, vigilancia
+from app.servicios import conciliacion, limpieza, tiempo_real, vigilancia
 from app.servicios.cobros import fabrica_pey
 from app.servicios.sesiones import ErrorSesion
 
@@ -26,7 +26,7 @@ def crear_app(config: cfg_mod.Config | None = None) -> FastAPI:
     async def vida(app: FastAPI):
         registros.iniciar(config.registros)
         db.iniciar(config.database_url, config.db_schema)
-        fondo = [asyncio.create_task(tiempo_real.ciclo_limpieza(db.fabrica)), asyncio.create_task(vigilancia.ciclo(db.fabrica))]
+        fondo = [asyncio.create_task(limpieza.ciclo(db.fabrica)), asyncio.create_task(vigilancia.ciclo(db.fabrica))]
         if config.barrido_s > 0:
             fondo.append(asyncio.create_task(conciliacion.ciclo_barrido(db.fabrica, app.state.pey_de, config.barrido_s, app.state.pulso)))
         if config.tiempo_real != "sondeo":
