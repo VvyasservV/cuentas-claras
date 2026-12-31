@@ -51,7 +51,7 @@ async def test_listo_mientras_el_barrido_da_vueltas(app):
     async with cliente(app) as c:
         r = await c.get("/api/salud/listo")
     assert r.status_code == 200 and r.json()["listo"] is True
-    assert set(r.json()) == {"listo", "base", "esquema", "barrido", "barrido_hace_s"}  # nada más se enseña
+    assert set(r.json()) == {"listo", "base", "esquema", "permisos", "barrido", "barrido_hace_s"}  # nada más se enseña
 
 
 async def test_no_listo_si_el_barrido_se_detuvo(app):
@@ -244,3 +244,24 @@ def test_dos_servidores_pueden_migrar_a_la_vez():
             assert p.returncode == 0, error[-600:]
     finally:
         sql(f"drop schema if exists {esquema} cascade")
+
+
+async def test_la_salud_avisa_si_a_la_app_le_faltan_permisos(app):
+    async with db.fabrica()() as s:
+        assert await vigilancia.permisos_completos(s) is True
+        await s.execute(text("create role sin_folios"))
+        await s.execute(text("do $$ begin execute format('grant usage on schema %I to sin_folios', current_schema()); "
+                             "execute format('grant all on all tables in schema %I to sin_folios', current_schema()); end $$"))
+        await s.execute(text("set local role sin_folios"))
+        assert await vigilancia.permisos_completos(s) is False
+        await s.rollback()
+
+
+async def test_si_faltan_permisos_no_esta_listo(app, monkeypatch):
+    async def faltan(_db):
+        return False
+
+    monkeypatch.setattr(vigilancia, "permisos_completos", faltan)
+    async with cliente(app) as c:
+        r = await c.get("/api/salud/listo")
+    assert r.status_code == 503 and r.json()["permisos"] is False

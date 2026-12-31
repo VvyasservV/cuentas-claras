@@ -68,15 +68,25 @@ async def esquema_al_dia(db: AsyncSession) -> bool:
     return actual == ultima or (actual is not None and actual not in conocidas)
 
 
+async def permisos_completos(db: AsyncSession) -> bool:
+    """¿La cuenta con la que entra la app puede escribir en todo su esquema? Sin los contadores de
+    folios la app arranca y lee bien, pero no puede abrir mesas ni cobrar."""
+    return bool(await db.scalar(text(
+        "select bool_and(case relkind when 'S' then has_sequence_privilege(oid, 'USAGE') else has_table_privilege(oid, 'INSERT') end) "
+        "from pg_class where relkind in ('r', 'S') and relnamespace = current_schema()::regnamespace"
+    )))
+
+
 async def listo(fabrica: async_sessionmaker[AsyncSession], pulso: Pulso) -> dict[str, Any]:
-    estado = {"base": False, "esquema": False, "barrido": pulso.bien, "barrido_hace_s": pulso.hace_s}
+    estado = {"base": False, "esquema": False, "permisos": False, "barrido": pulso.bien, "barrido_hace_s": pulso.hace_s}
     try:
         async with asyncio.timeout(3), fabrica() as db:
             estado["esquema"] = await esquema_al_dia(db)
+            estado["permisos"] = await permisos_completos(db)
             estado["base"] = True
     except Exception as e:  # noqa: BLE001 - cualquier falla significa lo mismo: no está listo
         suceso(log, logging.ERROR, "base_sin_respuesta", "la base no respondió", error=e)
-    return {"listo": estado["base"] and estado["esquema"] and estado["barrido"], **estado}
+    return {"listo": estado["base"] and estado["esquema"] and estado["permisos"] and estado["barrido"], **estado}
 
 
 async def senales(fabrica: async_sessionmaker[AsyncSession]) -> dict[str, int]:
