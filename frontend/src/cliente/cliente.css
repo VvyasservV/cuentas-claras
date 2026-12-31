@@ -77,3 +77,6 @@
 @keyframes girar { to { transform: rotate(360deg); } }
 .btn-fijo { position: sticky; bottom: calc(14px + env(safe-area-inset-bottom)); z-index: 6; box-shadow: 0 14px 30px -14px color-mix(in oklab, var(--acento) 70%, transparent); }
 .qr-codi.vencido img { opacity: .25; filter: grayscale(1); }
+
+.codigo-invitar { display: block; font-weight: 400; }
+.codigo-invitar b { color: var(--tinta); letter-spacing: 0.12em; }

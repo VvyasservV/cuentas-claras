@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -17,6 +17,7 @@ from app.modelos import Evento
 
 INTERVALO_S = 1.0
 PING_CADA_S = 20.0
+REVISAR_CADA_S = 15.0
 RETENCION = timedelta(hours=24)
 
 
@@ -61,16 +62,26 @@ async def stream(
     canales: Sequence[str],
     desde_id: int | None,
     snapshot: str | None = None,
+    vigente: Callable[[AsyncSession], Awaitable[bool]] | None = None,
 ) -> AsyncIterator[str]:
-    """Si llega Last-Event-ID se reenvía lo que faltó; si no, se manda el snapshot y se sigue de ahí."""
+    """Si llega Last-Event-ID se reenvía lo que faltó; si no, se manda el snapshot y se sigue de ahí.
+
+    Con `vigente` el stream termina si el permiso se quitó mientras la pantalla estaba abierta.
+    """
     async with fabrica() as db:
         if desde_id is None:
             desde_id = await ultimo_id(db, canales)
             if snapshot:
                 yield snapshot
     espera = 0.0
+    reloj = asyncio.get_running_loop().time
+    revisar_en = reloj() + REVISAR_CADA_S
     while True:
         async with fabrica() as db:
+            if vigente is not None and reloj() >= revisar_en:
+                if not await vigente(db):
+                    return
+                revisar_en = reloj() + REVISAR_CADA_S
             nuevos = await eventos_desde(db, canales, desde_id)
         for e in nuevos:
             desde_id = e.id

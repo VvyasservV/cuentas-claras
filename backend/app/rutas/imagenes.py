@@ -7,14 +7,16 @@ depender de multipart. El navegador del dueño ya las reduce y comprime antes de
 from __future__ import annotations
 
 import uuid
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from sqlalchemy import func, select
+from sqlalchemy import Text, cast, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.cuerpos import leer
 from app.db import sesion_db
 from app.dependencias import con_rol
-from app.modelos import Imagen, UsuarioStaff
+from app.modelos import Imagen, Platillo, Restaurante, UsuarioStaff
 
 router = APIRouter(tags=["imagenes"])
 dueno = con_rol("dueno")
@@ -37,21 +39,34 @@ async def subir(request: Request, staff: UsuarioStaff = Depends(dueno), db: Asyn
     mime = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
     if mime not in TIPOS:
         raise HTTPException(415, "Sube una imagen WebP, JPG o PNG")
-    largo = int(request.headers.get("content-length") or 0)
-    if largo > MAX_BYTES:
-        raise HTTPException(413, "La imagen pesa más de 1.5 MB")
-    datos = await request.body()
-    if not datos or len(datos) > MAX_BYTES:
-        raise HTTPException(413, "La imagen pesa más de 1.5 MB")
+    datos = await leer(request, MAX_BYTES, "La imagen pesa más de 1.5 MB")
     if not _firma_valida(mime, datos):
         raise HTTPException(415, "El archivo no parece una imagen válida")
     cuantas = await db.scalar(select(func.count()).select_from(Imagen).where(Imagen.restaurante_id == staff.restaurante_id))
     if cuantas >= MAX_POR_RESTAURANTE:
-        raise HTTPException(409, "Llegaste al límite de imágenes; borra alguna que ya no uses")
+        raise HTTPException(409, "Llegaste al límite de imágenes; borra las que no uses en Panel → Menú")
     img = Imagen(restaurante_id=staff.restaurante_id, mime=mime, datos=datos)
     db.add(img)
     await db.commit()
     return {"id": str(img.id), "url": f"/api/imagenes/{img.id}", "bytes": len(datos)}
+
+
+@router.delete("/api/panel/imagenes/sin-uso")
+async def borrar_sin_uso(staff: UsuarioStaff = Depends(dueno), db: AsyncSession = Depends(sesion_db)):
+    """Borra las que no están en ningún platillo ni en la marca.
+
+    Respeta las de la última hora: pueden estar en un formulario que todavía no se guarda.
+    """
+    marca = await db.scalar(select(cast(Restaurante.marca, Text)).where(Restaurante.id == staff.restaurante_id))
+    fotos = await db.scalars(select(Platillo.foto_url).where(Platillo.restaurante_id == staff.restaurante_id, Platillo.foto_url.is_not(None)))
+    en_uso = "\n".join([marca or "", *fotos])
+    viejas = await db.scalars(
+        select(Imagen.id).where(Imagen.restaurante_id == staff.restaurante_id, Imagen.creado_en < func.now() - timedelta(hours=1))
+    )
+    sobran = [i for i in viejas if str(i) not in en_uso]
+    await db.execute(delete(Imagen).where(Imagen.id.in_(sobran)))
+    await db.commit()
+    return {"borradas": len(sobran)}
 
 
 @router.get("/api/imagenes/{imagen_id}")

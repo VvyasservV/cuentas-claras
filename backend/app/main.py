@@ -10,7 +10,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import text
 
 from app import config as cfg_mod, db
-from app.rutas import auth, cliente, cocina, imagenes, mesero, panel, webhooks
+from app.cabeceras import Cabeceras
+from app.rutas import auth, cliente, cocina, imagenes, mesero, panel, personal, webhooks
 from app.servicios import conciliacion
 from app.servicios.cobros import fabrica_pey
 from app.servicios.sesiones import ErrorSesion
@@ -31,7 +32,10 @@ def crear_app(config: cfg_mod.Config | None = None) -> FastAPI:
                 await barrido
         await db.cerrar()
 
-    app = FastAPI(title="Cuentas Claras", lifespan=vida)
+    # La documentación de la API solo se sirve en desarrollo (sin https).
+    docs = {} if not config.cookies_seguras else {"docs_url": None, "redoc_url": None, "openapi_url": None}
+    app = FastAPI(title="Cuentas Claras", lifespan=vida, **docs)
+    app.add_middleware(Cabeceras, https=config.cookies_seguras)
     app.state.config = config
     app.state.pey_de = fabrica_pey(config)  # las pruebas lo cambian por un pey falso
 
@@ -50,6 +54,7 @@ def crear_app(config: cfg_mod.Config | None = None) -> FastAPI:
     app.include_router(mesero.router)
     app.include_router(cocina.router)
     app.include_router(panel.router)
+    app.include_router(personal.router)
     app.include_router(webhooks.router)
     app.include_router(imagenes.router)
     _servir_frontend(app, config.frontend_dir)

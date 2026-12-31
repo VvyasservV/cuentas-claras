@@ -44,6 +44,7 @@ export type Sesion = {
   division: Division | null;
   propuestas: Propuesta[];
   codigo_corto?: string;
+  codigo_bloqueado?: boolean; // solo para el personal
 };
 
 export type Platillo = { id: string; nombre: string; descripcion: string; precio_centavos: number; foto_url: string | null; disponible: boolean };

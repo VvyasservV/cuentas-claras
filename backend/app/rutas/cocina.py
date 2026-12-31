@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,7 +13,7 @@ from app import db as base
 from app.db import sesion_db
 from app.dependencias import con_rol
 from app.modelos import UsuarioStaff
-from app.servicios import pedidos, tiempo_real
+from app.servicios import pedidos, personal, tiempo_real
 
 router = APIRouter(prefix="/api/cocina", tags=["cocina"])
 cocina = con_rol("cocina", "mesero", "dueno")
@@ -59,6 +59,7 @@ async def disponible(platillo_id: uuid.UUID, datos: Disponible, staff: UsuarioSt
 
 @router.get("/eventos")
 async def eventos(
+    request: Request,
     staff: UsuarioStaff = Depends(cocina),
     db: AsyncSession = Depends(sesion_db),
     last_event_id: int | None = Header(default=None),
@@ -67,7 +68,8 @@ async def eventos(
     await db.close()
     return StreamingResponse(
         tiempo_real.stream(
-            base.fabrica(), [pedidos.canal_cocina(staff.restaurante_id), pedidos.canal_menu(staff.restaurante_id)], last_event_id
+            base.fabrica(), [pedidos.canal_cocina(staff.restaurante_id), pedidos.canal_menu(staff.restaurante_id)], last_event_id,
+            vigente=personal.sigue_vigente(request.state.sesion_staff),
         ),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},

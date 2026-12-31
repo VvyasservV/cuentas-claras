@@ -11,10 +11,12 @@ from standardwebhooks.webhooks import Webhook, WebhookVerificationError
 
 from app import db as base
 from app.cifrado import Cifrador
+from app.cuerpos import leer
 from app.modelos import Restaurante
 from app.servicios import conciliacion
 
 log = logging.getLogger("cuentas.webhooks")
+MAX_BYTES = 65_536  # un evento de pey pesa unos cientos de bytes
 router = APIRouter(prefix="/api/webhooks", tags=["webhooks"])
 
 
@@ -25,7 +27,7 @@ async def webhook_pey(restaurante_id: uuid.UUID, request: Request):
     if restaurante is None or not restaurante.pey_webhook_secret_cifrado:
         raise HTTPException(404, "webhook no configurado")
     secreto = Cifrador(request.app.state.config.fernet_key).descifrar(restaurante.pey_webhook_secret_cifrado)
-    cuerpo = await request.body()  # bytes crudos: la firma se calcula sobre esto
+    cuerpo = await leer(request, MAX_BYTES)  # bytes crudos: la firma se calcula sobre esto
     headers = {k.lower(): v for k, v in request.headers.items()}
     try:
         evento = Webhook(secreto).verify(cuerpo, headers)

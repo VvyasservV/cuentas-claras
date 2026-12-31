@@ -13,11 +13,43 @@ cd backend
 uv sync --extra dev        # instala las versiones exactas de uv.lock
 export DATABASE_URL=postgresql://postgres@localhost:5432/cuentas SECRET_KEY=$(uv run python -c "import secrets; print(secrets.token_urlsafe(48))") COOKIES_SEGURAS=0 PEY_MODO=simulado
 uv run alembic upgrade head
-uv run python semilla.py   # restaurante de demo, imprime los accesos
+DEMO=1 uv run python semilla.py   # restaurante de demo, imprime los accesos
 uv run uvicorn app.main:crear_app --factory --reload
 ```
 
 Con `PEY_MODO=simulado` los cobros no salen a pey ni piden una llave.
+
+### Primer restaurante
+
+Fuera de la demo, el restaurante y su dueño se crean a mano. La contraseña se pide en la terminal y
+no se muestra:
+
+```bash
+cd backend
+uv run python crear_dueno.py
+```
+
+El dueño da de alta a su equipo en **Panel → Personal** y decide en **Panel → Acceso** quién abre
+las mesas, si se pide un código para unirse y a partir de cuántos platillos el pedido pasa por el
+mesero. Un restaurante nuevo empieza con el mesero autorizando cada mesa.
+
+## Configuración
+
+| Variable | Para qué sirve |
+|---|---|
+| `DATABASE_URL` | Conexión a Postgres. |
+| `SECRET_KEY` | Firma las sesiones. Cambiarla cierra todas. |
+| `FERNET_KEYS` | Llaves que cifran las credenciales de pey, separadas por comas. La primera cifra y todas descifran. `FERNET_KEY` sigue funcionando con una sola. |
+| `COOKIES_SEGURAS` | `1` por omisión: cookies solo por https, HSTS y sin documentación pública de la API. `0` solo en desarrollo. |
+| `CABECERA_IP` | Cabecera donde el proxy pone la IP del visitante, por ejemplo `CF-Connecting-IP`. Úsala solo si todas las peticiones pasan por ese proxy. |
+| `FORWARDED_ALLOW_IPS` | De qué redes se acepta `X-Forwarded-For`. La imagen trae las privadas. |
+| `DEMO` | `1` crea el restaurante de demo. En un servidor también pide `DEMO_CLAVE_DUENO`, `DEMO_CLAVE_MESERO` y `DEMO_CLAVE_COCINA`. |
+
+### Cambiar la llave de cifrado
+
+1. Pon `FERNET_KEYS=nueva,anterior` y reinicia. La app cifra con la nueva y lee las dos.
+2. Corre `uv run python recifrar.py` en `backend`.
+3. Deja `FERNET_KEYS=nueva` y reinicia. Guarda la anterior mientras conserves respaldos hechos con ella.
 
 ### Pruebas
 

@@ -22,5 +22,7 @@ COPY --from=frontend /app/frontend/dist /app/frontend/dist
 RUN useradd --create-home cuentas && chown -R cuentas /app/backend
 USER cuentas
 EXPOSE 8000
-# Migraciones y datos de demo (la semilla no hace nada si ya existen) antes de arrancar.
-CMD ["sh", "-c", "alembic upgrade head && python semilla.py && exec uvicorn --factory app.main:crear_app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips='*' --timeout-graceful-shutdown 5"]
+# De quién se acepta X-Forwarded-For: solo de la red interna del proveedor, no de cualquiera.
+ENV FORWARDED_ALLOW_IPS=127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+# Migraciones antes de arrancar. La semilla solo crea datos con DEMO=1.
+CMD ["sh", "-c", "alembic upgrade head && python semilla.py && exec uvicorn --factory app.main:crear_app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --timeout-graceful-shutdown 5"]

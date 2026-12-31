@@ -51,6 +51,7 @@ async def ver_config(staff: UsuarioStaff = Depends(staff_actual), db: AsyncSessi
             "comensal_puede_enviar": r.comensal_puede_enviar,
             "pide_codigo_sesion": r.pide_codigo_sesion,
             "dividir_por_acuerdo": r.dividir_por_acuerdo,
+            "max_unidades_ronda": r.max_unidades_ronda,
         },
     }
 
@@ -83,6 +84,7 @@ class Ajustes(BaseModel):
     comensal_puede_enviar: bool | None = None
     pide_codigo_sesion: bool | None = None
     dividir_por_acuerdo: bool | None = None
+    max_unidades_ronda: int | None = Field(default=None, ge=1, le=1000)  # vacío = sin tope
 
 
 @router.patch("/ajustes")
@@ -90,12 +92,15 @@ async def guardar_ajustes(datos: Ajustes, staff: UsuarioStaff = Depends(dueno), 
     from app.modelos import APERTURAS
 
     r = await _restaurante(db, staff, bloquear=True)
-    cambios = datos.model_dump(exclude_none=True)
+    cambios = datos.model_dump(exclude_unset=True)
+    if any(v is None for k, v in cambios.items() if k != "max_unidades_ronda"):
+        raise HTTPException(422, "Falta un valor")
     if "apertura_sesion" in cambios and cambios["apertura_sesion"] not in APERTURAS:
         raise HTTPException(422, "Forma de abrir la mesa no válida")
+    antes = {k: getattr(r, k) for k in cambios}
     for k, v in cambios.items():
         setattr(r, k, v)
-    _auditar(db, staff, "ajustes.actualizar", None, cambios)
+    _auditar(db, staff, "ajustes.actualizar", antes, cambios)
     await db.commit()
     return cambios
 

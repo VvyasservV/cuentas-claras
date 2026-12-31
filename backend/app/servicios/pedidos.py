@@ -7,7 +7,7 @@ misma transacción (ver sesiones.cambio).
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import func, select, update
@@ -21,6 +21,7 @@ EDITABLE = ("abierta", "cuenta_pedida")
 SIGUIENTE = {"nuevo": "preparando", "preparando": "listo", "listo": "entregado"}
 ANTERIOR = {"preparando": "nuevo", "listo": "preparando"}
 MAX_CANTIDAD = 50
+VENTANA_TOPE = timedelta(minutes=15)
 
 
 def canal_cocina(restaurante_id: uuid.UUID) -> str:
@@ -276,6 +277,15 @@ async def enviar_ronda(db: AsyncSession, sesion_id: uuid.UUID, quien: Comensal |
     carrito = list(await db.scalars(select(Item).where(Item.sesion_id == sesion.id, Item.ronda_id.is_(None)).order_by(Item.creado_en)))
     if not carrito:
         raise ErrorSesion("El carrito está vacío", 422)
+    if isinstance(quien, Comensal) and restaurante.max_unidades_ronda is not None:
+        # Cuenta también lo que ya mandaron hace poco: partir el pedido en varias rondas no evita el tope.
+        recientes = await db.scalar(
+            select(func.coalesce(func.sum(Item.cantidad), 0))
+            .join(Ronda, Ronda.id == Item.ronda_id)
+            .where(Ronda.sesion_id == sesion.id, Ronda.enviada_por_comensal.is_not(None), Ronda.enviada_en > func.now() - VENTANA_TOPE)
+        )
+        if recientes + sum(i.cantidad for i in carrito) > restaurante.max_unidades_ronda:
+            raise ErrorSesion("Es un pedido grande. Pídele a tu mesero que lo envíe a cocina.")
     agotados = list(
         await db.scalars(select(Platillo.nombre).where(Platillo.id.in_([i.platillo_id for i in carrito]), Platillo.disponible.is_(False)))
     )

@@ -9,8 +9,9 @@ import { Avatar, Progreso, useAviso } from "../ui/comun";
 import { EntreCuantos, RepartirItem, textoDivision } from "../ui/Reparto";
 import { useNegocio } from "./contexto";
 
-type MesaPiso = { id: string; numero: string; estado: "libre" | "por_autorizar" | "abierta" | "cuenta_pedida"; sesion: Sesion | null };
+type MesaPiso = { id: string; numero: string; estado: "libre" | "por_autorizar" | "abierta" | "cuenta_pedida"; sesion: Sesion | null; minutos_sin_movimiento: number | null };
 
+const SIN_MOVIMIENTO_MIN = 120;
 const ETIQUETA: Record<MesaPiso["estado"], string> = { libre: "Libre", por_autorizar: "Por abrir", abierta: "Ocupada", cuenta_pedida: "Pidió la cuenta" };
 
 export default function Mesero() {
@@ -30,7 +31,8 @@ export default function Mesero() {
   });
 
   const mesa = mesas.find((m) => m.id === elegida) ?? null;
-  const atencion = (m: MesaPiso) => m.estado === "cuenta_pedida" || m.estado === "por_autorizar" || !!m.sesion?.rondas.some((r) => r.estado === "listo");
+  const quieta = (m: MesaPiso) => (m.minutos_sin_movimiento ?? 0) >= SIN_MOVIMIENTO_MIN;
+  const atencion = (m: MesaPiso) => m.estado === "cuenta_pedida" || m.estado === "por_autorizar" || quieta(m) || !!m.sesion?.codigo_bloqueado || !!m.sesion?.rondas.some((r) => r.estado === "listo");
   const visibles = filtro === "atencion" ? mesas.filter(atencion) : mesas;
   const ocupadas = mesas.filter((m) => m.estado !== "libre").length;
   const porCobrar = mesas.reduce((a, m) => a + (m.sesion?.cuenta.saldo_centavos ?? 0), 0);
@@ -103,6 +105,8 @@ export default function Mesero() {
                     <div className="barra fina">
                       <i style={{ width: `${s.cuenta.consumo_centavos ? (s.cuenta.pagado_centavos / s.cuenta.consumo_centavos) * 100 : 0}%` }} />
                     </div>
+                    {quieta(m) && <span className="pequeno negrita">Sin movimiento hace {Math.floor(m.minutos_sin_movimiento! / 60)} h</span>}
+                    {s.codigo_bloqueado && <span className="pequeno negrita">Intentaron adivinar el código</span>}
                     {listas > 0 && <span className="aviso-listo">{listas === 1 ? "1 ronda lista para servir" : `${listas} rondas listas`}</span>}
                   </>
                 ) : (
@@ -205,11 +209,25 @@ function Detalle({ mesa, cerrar, alCerrarMesa, recargar, palabraMesa, aviso }: {
               Autorizar mesa
             </button>
           )}
-          {s.codigo_corto && (
-            <div className="tarjeta-suave fila">
-              <span className="pequeno suave">Código para unirse</span>
-              <b className="mono" style={{ fontSize: 22, letterSpacing: "0.2em" }}>{s.codigo_corto}</b>
+          {config.ajustes.pide_codigo_sesion && s.codigo_corto && (
+            <div className="tarjeta-suave pila" style={{ ["--gap" as string]: "6px" }}>
+              <div className="fila">
+                <span className="pequeno suave">Código para unirse</span>
+                <b className="mono" style={{ fontSize: 22, letterSpacing: "0.2em" }}>{s.codigo_corto}</b>
+              </div>
+              {s.codigo_bloqueado && <span className="pequeno">Alguien falló 5 veces, así que nadie más puede unirse durante 10 minutos. Genera otro código para quitar el bloqueo.</span>}
+              <button className={`btn btn-chico ${s.codigo_bloqueado ? "btn-oscuro" : "btn-contorno"}`} style={{ alignSelf: "flex-start" }} onClick={() => accion(`/api/mesero/sesiones/${s.id}/codigo`, undefined, "Código nuevo listo")}>Generar otro código</button>
             </div>
+          )}
+          {s.carrito.length > 0 && (
+            <section className="tarjeta pila" style={{ ["--gap" as string]: "8px", padding: 14 }}>
+              <div className="fila">
+                <b>En el carrito, sin enviar</b>
+                <span className="mono pequeno">{pesos(s.carrito.reduce((a, i) => a + i.importe_centavos, 0))}</span>
+              </div>
+              {s.carrito.map((i) => <span key={i.id} className="pequeno">{i.cantidad}× {i.nombre}{i.notas && ` (${i.notas})`}</span>)}
+              <button className="btn btn-oscuro btn-chico" onClick={() => accion(`/api/mesero/sesiones/${s.id}/rondas`, undefined, "Ronda enviada a cocina")}>Enviar a cocina</button>
+            </section>
           )}
           <Progreso total={s.cuenta.consumo_centavos} pagado={s.cuenta.pagado_centavos} reservado={s.cuenta.reservado_centavos} />
           <section className="pila" style={{ ["--gap" as string]: "8px" }}>

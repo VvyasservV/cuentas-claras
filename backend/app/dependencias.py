@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import uuid
 from collections.abc import Callable
 
 from fastapi import Cookie, Depends, HTTPException, Request
@@ -9,11 +8,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import seguridad
 from app.db import sesion_db
 from app.modelos import Comensal, UsuarioStaff
-from app.servicios import sesiones
+from app.servicios import personal, sesiones
 
 
 def config(request: Request):
     return request.app.state.config
+
+
+def ip_de(request: Request) -> str:
+    cabecera = config(request).cabecera_ip
+    return (request.headers.get(cabecera) if cabecera else None) or (request.client.host if request.client else "")
 
 
 async def staff_actual(
@@ -21,9 +25,10 @@ async def staff_actual(
     db: AsyncSession = Depends(sesion_db),
     cc_staff: str | None = Cookie(default=None),
 ) -> UsuarioStaff:
-    uid = seguridad.leer_staff(cc_staff or "", config(request).secret_key)
-    staff = await db.get(UsuarioStaff, uuid.UUID(uid)) if uid else None
-    if staff is None or not staff.activo:
+    # Se guarda en la petición para que las pantallas en vivo puedan revisar que siga abierta.
+    request.state.sesion_staff = seguridad.leer_staff(cc_staff or "", config(request).secret_key)
+    staff = await personal.por_sesion(db, request.state.sesion_staff)
+    if staff is None:
         raise HTTPException(401, "Inicia sesión")
     return staff
 

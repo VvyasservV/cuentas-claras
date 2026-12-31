@@ -12,7 +12,7 @@ from app.modelos import Mesa, Restaurante, UsuarioStaff
 from app.seguridad import hash_password
 
 URL = os.environ.get("TEST_DATABASE_URL", "postgresql://postgres@localhost:5433/cuentas_test")
-TABLAS = "imagen, incidencia_cobro, movimiento_saldo, webhook_recibido, aplicacion_pago, pago, auditoria, evento, porcion, item, ronda, comensal, sesion_mesa, platillo, categoria, mesa, usuario_staff, restaurante"
+TABLAS = "limite_intentos, sesion_staff, imagen, incidencia_cobro, movimiento_saldo, webhook_recibido, aplicacion_pago, pago, auditoria, evento, porcion, item, ronda, comensal, sesion_mesa, platillo, categoria, mesa, usuario_staff, restaurante"
 
 
 @pytest.fixture
@@ -43,7 +43,7 @@ async def app(cfg):
 async def datos(app):
     """Restaurante con dos mesas y un mesero."""
     async with db.fabrica()() as s:
-        r = Restaurante(nombre="Prueba", slug="prueba", apertura_sesion="cliente")
+        r = Restaurante(nombre="Prueba", slug="prueba", apertura_sesion="cliente", pide_codigo_sesion=False)
         s.add(r)
         await s.flush()
         mesas = [Mesa(restaurante_id=r.id, numero=str(n), qr_token=secrets.token_urlsafe(8)) for n in (1, 2)]

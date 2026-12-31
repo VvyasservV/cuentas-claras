@@ -1,6 +1,6 @@
 import QRCode from "qrcode";
 import { useEffect, useMemo, useState } from "react";
-import { NavLink, Navigate, Route, Routes } from "react-router-dom";
+import { NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { api } from "../api";
 import { aCentavos, pesos } from "../dinero";
 import * as impresora from "../impresion/impresora";
@@ -8,11 +8,18 @@ import { prueba, cuenta, type Impresion } from "../impresion/tickets";
 import { variablesDe } from "../tema";
 import { useAviso } from "../ui/comun";
 import { useNegocio } from "./contexto";
+import Acceso from "./Acceso";
 import EditorMarca from "./EditorMarca";
 import { subirImagen } from "./imagenes";
 import Pagos from "./Pagos";
+import Personal from "./Personal";
 
 export default function Panel() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    // En el celular las pestañas no caben: que la elegida quede a la vista.
+    document.querySelector(".pestanas .active")?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [pathname]);
   return (
     <div className="panel">
       <header className="panel-encabezado">
@@ -23,6 +30,8 @@ export default function Panel() {
           <NavLink to="/negocio/panel/menu">Menú</NavLink>
           <NavLink to="/negocio/panel/mesas">Mesas y QR</NavLink>
           <NavLink to="/negocio/panel/pagos">Pagos</NavLink>
+          <NavLink to="/negocio/panel/acceso">Acceso</NavLink>
+          <NavLink to="/negocio/panel/personal">Personal</NavLink>
         </nav>
       </header>
       <Routes>
@@ -31,6 +40,8 @@ export default function Panel() {
         <Route path="menu" element={<EditorMenu />} />
         <Route path="mesas" element={<EditorMesas />} />
         <Route path="pagos" element={<Pagos />} />
+        <Route path="acceso" element={<Acceso />} />
+        <Route path="personal" element={<Personal />} />
         <Route path="*" element={<Navigate to="/negocio/panel/marca" replace />} />
       </Routes>
     </div>
@@ -314,6 +325,21 @@ function EditorMenu() {
           )}
         </section>
       ))}
+      <button
+        className="btn btn-fantasma btn-chico"
+        style={{ alignSelf: "flex-start" }}
+        onClick={async () => {
+          if (!window.confirm("Se borran las imágenes que no están en ningún platillo ni en la marca. No se pueden recuperar. ¿Borrarlas?")) return;
+          try {
+            const { borradas } = await api<{ borradas: number }>("/api/panel/imagenes/sin-uso", { method: "DELETE" });
+            aviso(borradas === 0 ? "No hay imágenes sin usar" : borradas === 1 ? "Se borró 1 imagen" : `Se borraron ${borradas} imágenes`);
+          } catch (e) {
+            aviso(e instanceof Error ? e.message : "No se pudo", true);
+          }
+        }}
+      >
+        Borrar imágenes sin usar
+      </button>
     </div>
   );
 }

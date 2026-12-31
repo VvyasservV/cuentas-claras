@@ -75,9 +75,13 @@ class Restaurante(Base):
     # Desde cuándo pey rechaza la llave (o ya no se puede descifrar); vacío = sin problema conocido.
     pey_llave_rechazada_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     modo_cocina: Mapped[str] = mapped_column(String(20), default="al_enviar")
-    apertura_sesion: Mapped[str] = mapped_column(String(20), default="cliente")
+    # Un restaurante nuevo empieza cerrado: el mesero autoriza cada mesa y el código evita que se una
+    # cualquiera con una foto del QR. El dueño lo cambia en Panel → Acceso.
+    apertura_sesion: Mapped[str] = mapped_column(String(20), default="cliente_autorizado")
     comensal_puede_enviar: Mapped[bool] = mapped_column(Boolean, default=True)
-    pide_codigo_sesion: Mapped[bool] = mapped_column(Boolean, default=False)
+    pide_codigo_sesion: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Platillos que los comensales pueden mandar en 15 min sin el mesero; vacío = sin tope.
+    max_unidades_ronda: Mapped[int | None] = mapped_column(Integer, default=40)
     # Apagado: cada pantalla manda su propio número de personas al dividir, como antes.
     dividir_por_acuerdo: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     # pey pide al menos 360 s; 10 min por defecto (decisión del 12 dic).
@@ -100,6 +104,27 @@ class UsuarioStaff(Base):
     rol: Mapped[str] = mapped_column(String(10))
     activo: Mapped[bool] = mapped_column(Boolean, default=True)
     creado_en: Mapped[datetime] = _ahora()
+
+
+class SesionStaff(Base):
+    """Un dispositivo donde alguien del personal entró. Borrar la fila lo saca (ver servicios/personal.py)."""
+
+    __tablename__ = "sesion_staff"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    staff_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("usuario_staff.id", ondelete="CASCADE"), index=True)
+    creada_en: Mapped[datetime] = _ahora()
+    vence_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class LimiteIntentos(Base):
+    """Cuántas veces se intentó algo desde `inicio` (ver servicios/limites.py)."""
+
+    __tablename__ = "limite_intentos"
+
+    clave: Mapped[str] = mapped_column(String(64), primary_key=True)
+    inicio: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    cuenta: Mapped[int] = mapped_column(Integer)
 
 
 class Categoria(Base):
@@ -155,6 +180,8 @@ class SesionMesa(Base):
     mesa_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("mesa.id"), index=True)
     estado: Mapped[str] = mapped_column(String(20))
     codigo_corto: Mapped[str] = mapped_column(String(4))
+    codigo_fallos: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    codigo_fallos_desde: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     folio: Mapped[int] = mapped_column(BigInteger, folio_sesion, server_default=folio_sesion.next_value(), unique=True)
     version: Mapped[int] = mapped_column(Integer, default=1)
     # Llegó dinero después de cerrar: el dueño lo revisa; la mesa no se reabre sola.

@@ -192,7 +192,7 @@ function Unirse({ info, qr, alUnirse }: { info: InfoMesa; qr: string; alUnirse: 
           {info.restaurante.pide_codigo && info.sesion_activa && (
             <label className="campo">
               <span>Código de la mesa (te lo da tu mesero o alguien de la mesa)</span>
-              <input className="entrada mono" value={codigo} onChange={(e) => setCodigo(e.target.value.toUpperCase())} maxLength={4} inputMode="text" required />
+              <input className="entrada mono" value={codigo} onChange={(e) => setCodigo(e.target.value.replace(/\D/g, ""))} maxLength={4} inputMode="numeric" autoComplete="off" required />
             </label>
           )}
           <button className="btn btn-primario btn-bloque" disabled={enviando || !alias.trim()}>
@@ -229,6 +229,7 @@ function Menu({ info, sesion, irCarrito }: { info: InfoMesa; sesion: Sesion; irC
       <header className="barra-mesa">
         <span className="pequeno suave negrita">
           {info.marca.textos.palabra_mesa} {sesion.mesa.numero} · {info.restaurante.nombre}
+          {sesion.codigo_corto && <span className="codigo-invitar">Código para invitar: <b className="mono">{sesion.codigo_corto}</b></span>}
         </span>
         <div className="avatares">
           {sesion.comensales.slice(0, 5).map((c) => (

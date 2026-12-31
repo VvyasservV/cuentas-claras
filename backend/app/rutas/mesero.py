@@ -16,7 +16,7 @@ from app import db as base
 from app.db import sesion_db
 from app.dependencias import con_rol
 from app.modelos import Mesa, Pago, SesionMesa, UsuarioStaff
-from app.servicios import cobros, division, pagos, pedidos, sesiones, tiempo_real
+from app.servicios import cobros, division, pagos, pedidos, personal, sesiones, tiempo_real
 
 router = APIRouter(prefix="/api/mesero", tags=["mesero"])
 mesero = con_rol("mesero", "dueno")
@@ -80,6 +80,7 @@ async def mesas(staff: UsuarioStaff = Depends(mesero), db: AsyncSession = Depend
             .order_by(Mesa.numero)
         )
     ).all()
+    quietas = await sesiones.minutos_sin_movimiento(db, [s.id for _, s in filas if s])
     resultado = []
     for mesa, sesion in filas:
         resultado.append(
@@ -87,6 +88,7 @@ async def mesas(staff: UsuarioStaff = Depends(mesero), db: AsyncSession = Depend
                 "id": str(mesa.id),
                 "numero": mesa.numero,
                 "estado": sesion.estado if sesion else "libre",
+                "minutos_sin_movimiento": quietas.get(sesion.id) if sesion else None,
                 "sesion": await sesiones.snapshot(db, sesion, para_staff=True) if sesion else None,
             }
         )
@@ -111,6 +113,12 @@ async def ver(sesion_id: uuid.UUID, staff: UsuarioStaff = Depends(mesero), db: A
 async def comensal(sesion_id: uuid.UUID, datos: NuevoComensal, staff: UsuarioStaff = Depends(mesero), db: AsyncSession = Depends(sesion_db)):
     c = await sesiones.comensal_sin_telefono(db, staff, sesion_id, datos.alias)
     return {"id": str(c.id), "alias": c.alias, "color": c.color, "sin_telefono": True}
+
+
+@router.post("/sesiones/{sesion_id}/codigo")
+async def nuevo_codigo(sesion_id: uuid.UUID, staff: UsuarioStaff = Depends(mesero), db: AsyncSession = Depends(sesion_db)):
+    """Código nuevo para unirse; también quita el bloqueo por intentos fallidos."""
+    return await sesiones.snapshot(db, await sesiones.nuevo_codigo(db, staff, sesion_id), para_staff=True)
 
 
 @router.post("/sesiones/{sesion_id}/mover")
@@ -216,6 +224,7 @@ async def cancelar(item_id: uuid.UUID, datos: Cancelar, staff: UsuarioStaff = De
 
 @router.get("/eventos")
 async def eventos(
+    request: Request,
     staff: UsuarioStaff = Depends(mesero),
     db: AsyncSession = Depends(sesion_db),
     last_event_id: int | None = Header(default=None),
@@ -223,7 +232,7 @@ async def eventos(
     # La sesión con la que se validó al personal quedaría abierta mientras viva el stream.
     await db.close()
     return StreamingResponse(
-        tiempo_real.stream(base.fabrica(), [tiempo_real.canal_piso(staff.restaurante_id)], last_event_id),
+        tiempo_real.stream(base.fabrica(), [tiempo_real.canal_piso(staff.restaurante_id)], last_event_id, vigente=personal.sigue_vigente(request.state.sesion_staff)),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
